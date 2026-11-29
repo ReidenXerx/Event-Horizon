@@ -562,6 +562,7 @@ function declarationsFor(
         }
       : {}),
     ...(entry.optional === true && entry.optionalFor === "handheld" ? { optionalFor: "handheld" as const } : {}),
+    ...(entry.optional === true && entry.optionalDefault === "off" ? { optionalDefault: "off" as const } : {}),
     ...(entry.optional === true
       ? {
           optional: true,

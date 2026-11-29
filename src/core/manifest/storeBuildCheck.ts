@@ -24,6 +24,7 @@ import {
   modsForStore,
   storeGroupProblems,
   variantGroupsOf,
+  versionSetProblems,
   type GameStore,
 } from "../installer/variantGroups";
 
@@ -57,6 +58,8 @@ const sameBuild = (a: string, b: string): boolean => {
 
 export function checkStoreBuilds(manifest: Pick<EhcollManifest, "game" | "mods" | "rules">): StoreBuildCheck {
   const out: StoreBuildCheck = { refusals: [], warnings: [], judged: [] };
+  // Version sets ride along: a group marking lowEnd/default on two labels has no single pre-selection.
+  out.refusals.push(...versionSetProblems(variantGroupsOf(manifest.mods)));
   const tagged = new Set(manifest.mods.map((m) => m.state.variant?.store).filter((s): s is GameStore => s !== undefined));
   if (tagged.size === 0) return out;
 

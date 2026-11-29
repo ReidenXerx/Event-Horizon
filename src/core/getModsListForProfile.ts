@@ -114,6 +114,8 @@ export type AuditorMod = {
   variant?: { group: string; label: string; lowEnd?: true; default?: true; store?: "steam" | "gog" };
   /** Who an optional mod is for (collection config). */
   optionalFor?: "handheld";
+  /** "off": an optional mod that starts unticked (collection config). */
+  optionalDefault?: "off";
   /**
    * The curator asked for this mod's staging folder to be reproduced exactly.
    *

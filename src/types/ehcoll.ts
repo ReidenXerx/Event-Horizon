@@ -702,6 +702,11 @@ export type ModInstallState = {
    */
   optionalFor?: "handheld";
   /**
+   * "off": an optional mod that starts UNTICKED; a player's tick is kept on
+   * updates (owner poll 2026-11-30). Absent: ticked. Since 0.2.142.
+   */
+  optionalDefault?: "off";
+  /**
    * Snapshot of the curator's staging folder for this mod, captured at
    * build time. Used by the user-side {@link verifyModInstall} check to
    * detect Vortex's "lost file" / truncation / corruption bugs after a

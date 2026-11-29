@@ -22,6 +22,7 @@
 import { orphanEnabledIn } from "./orphanSharing";
 import { compareEhVersions } from "../../../core/manifest/minEventHorizon";
 import {
+  choicesOf,
   GAME_STORES,
   hasStoreBuilds,
   isStoreGroup,
@@ -743,7 +744,7 @@ export interface PreviewStepProps {
   /** "From your previous revision": carry one of the player's own mods into the new profile. */
   onCarry?: (vortexModId: string, carry: boolean) => void;
   /** Pick one version of a mod offered in several. */
-  onPickVariant?: (memberKeys: readonly string[], picked: string) => void;
+  onPickVariant?: (memberKeys: readonly string[], picked: readonly string[]) => void;
   /** The player's answer to "which store is your game from?" (store builds, store unknown). */
   onPickStore?: (store: GameStore) => void;
 }
@@ -820,7 +821,7 @@ function StoreBuilds(props: {
 function VersionChoices(props: {
   mods: ReadonlyArray<{ compareKey: string; name: string; state?: { variant?: ModVariant } }>;
   skipped: readonly string[];
-  onPick?: (memberKeys: readonly string[], picked: string) => void;
+  onPick?: (memberKeys: readonly string[], picked: readonly string[]) => void;
 }): JSX.Element | null {
   // Store builds are not a choice: StoreBuilds decides them by the game's store.
   const groups = new Map([...variantGroupsOf(props.mods)].filter(([, members]) => !isStoreGroup(members)));
@@ -836,20 +837,28 @@ function VersionChoices(props: {
       <div className="eh-stack eh-stack--sm">
         {[...groups].map(([group, members]) => {
           const keys = members.map((m) => m.compareKey);
+          // A version is a label; a set version installs several mods (Meridia's tiers).
           return (
             <div key={group} className="eh-stack eh-stack--xs" role="radiogroup" aria-label={group}>
               <strong>{group}</strong>
-              {members.map((m) => (
-                <Radio
-                  key={m.compareKey}
-                  name={`eh-variant-${group}`}
-                  label={m.label}
-                  {...(m.lowEnd ? { description: "Recommended for Steam Deck and lower-end PCs." } : {})}
-                  checked={!skipped.has(m.compareKey)}
-                  disabled={props.onPick === undefined}
-                  onChange={(): void => props.onPick?.(keys, m.compareKey)}
-                />
-              ))}
+              {choicesOf(members).map((c) => {
+                const own = c.members.map((m) => m.compareKey);
+                const lines = [
+                  ...(c.lowEnd ? ["Recommended for Steam Deck and lower-end PCs."] : []),
+                  ...(c.members.length > 1 ? [`Installs ${c.members.length} mods: ${c.members.map((m) => m.name).join(", ")}.`] : []),
+                ];
+                return (
+                  <Radio
+                    key={c.label}
+                    name={`eh-variant-${group}`}
+                    label={c.label}
+                    {...(lines.length > 0 ? { description: lines.join(" ") } : {})}
+                    checked={own.some((k) => !skipped.has(k))}
+                    disabled={props.onPick === undefined}
+                    onChange={(): void => props.onPick?.(keys, own)}
+                  />
+                );
+              })}
             </div>
           );
         })}
@@ -929,7 +938,7 @@ function OptionalMods(props: {
   mods: ReadonlyArray<{
     compareKey: string;
     name: string;
-    state?: { optional?: true; optionalNote?: string; optionalFor?: "handheld"; variant?: { group: string; label: string } };
+    state?: { optional?: true; optionalNote?: string; optionalFor?: "handheld"; optionalDefault?: "off"; variant?: { group: string; label: string } };
   }>;
   skipped: readonly string[];
   onToggle?: (compareKey: string, skipped: boolean) => void;
@@ -962,11 +971,12 @@ function OptionalMods(props: {
           <Checkbox
             key={m.compareKey}
             label={m.name}
-            {...(m.state?.optionalNote !== undefined || m.state?.optionalFor === "handheld"
+            {...(m.state?.optionalNote !== undefined || m.state?.optionalFor === "handheld" || m.state?.optionalDefault === "off"
               ? {
                   description: [
                     m.state?.optionalNote,
                     m.state?.optionalFor === "handheld" ? "For handheld PCs (Steam Deck, ROG Ally, …): ticked on one, unticked on a desktop." : undefined,
+                    m.state?.optionalDefault === "off" ? "Off unless you tick it; once ticked, it stays ticked on updates." : undefined,
                   ]
                     .filter(Boolean)
                     .join(" "),

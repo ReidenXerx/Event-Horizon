@@ -188,6 +188,12 @@ export type ExternalModConfigEntry = {
    */
   optionalFor?: "handheld";
   /**
+   * "off": the optional mod starts UNTICKED in the install preview; a player
+   * who ticks it keeps it ticked on updates (owner poll, 2026-11-30, Meridia
+   * extras). Needs optional: true.
+   */
+  optionalDefault?: "off";
+  /**
    * An OPTIONAL mod (owner, 2026-10-05). The install preview lists it ticked;
    * the player may untick it, and a failed download skips it. Either way the
    * collection stays healthy: nothing reports it absent. Installed, its absent
@@ -1248,6 +1254,13 @@ const EXTERNAL_MOD_FIELDS: {
   optionalFor: (raw, path, errors) => {
     if (raw !== "handheld") {
       errors.push(`${path} must be "handheld".`);
+      return undefined;
+    }
+    return raw;
+  },
+  optionalDefault: (raw, path, errors) => {
+    if (raw !== "off") {
+      errors.push(`${path} must be "off" (the mod starts unticked; leave it out for ticked).`);
       return undefined;
     }
     return raw;

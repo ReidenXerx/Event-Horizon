@@ -56,6 +56,14 @@ export function neededEventHorizon(manifest: Pick<EhcollManifest, "mods" | "game
   if (mods.some((m) => m.state?.variant?.store !== undefined)) {
     needs.push(["0.2.82", "Steam and GOG builds picked for your game's store"]);
   }
+  // A set version (one label, several mods): an older EH keeps only one of them.
+  const labels = mods.filter((m) => m.state?.variant !== undefined && m.state.variant.store === undefined).map((m) => `${m.state!.variant!.group}\u0000${m.state!.variant!.label}`);
+  if (new Set(labels).size < labels.length) {
+    needs.push(["0.2.142", "one version choice that switches several mods"]);
+  }
+  if (mods.some((m) => m.state?.optionalDefault === "off")) {
+    needs.push(["0.2.142", "optional mods that start unticked"]);
+  }
   if (mods.some((m) => /^nexus:[^#]+#/.test(m.compareKey))) {
     needs.push(["0.2.139", "Steam and GOG builds installed from one Nexus file"]);
   }

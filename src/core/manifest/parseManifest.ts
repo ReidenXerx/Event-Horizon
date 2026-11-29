@@ -1102,6 +1102,7 @@ function validateInstallState(
     ...(stagingFiles !== undefined ? { stagingFiles } : {}),
     // Lenient: only skipped by checks, never written, so a bad entry is dropped.
     ...(obj.optional === true && obj.optionalFor === "handheld" ? { optionalFor: "handheld" as const } : {}),
+    ...(obj.optional === true && obj.optionalDefault === "off" ? { optionalDefault: "off" as const } : {}),
     ...(Array.isArray(obj.playerSettingsFiles) &&
     obj.playerSettingsFiles.some((p: unknown) => typeof p === "string" && isSafeRelativePath(p))
       ? {

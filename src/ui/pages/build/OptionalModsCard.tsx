@@ -2,7 +2,7 @@
  * The Build page's "Optional mods" card (owner, 2026-10-09): mark any mod
  * optional, give it the one line players see, and say whether it is for
  * handheld PCs. Writes the same collection-config fields a curator could type
- * (`optional`, `optionalNote`, `optionalFor`), through the form's overrides.
+ * (`optional`, `optionalNote`, `optionalFor`, `optionalDefault`), through the form's overrides.
  */
 import * as React from "react";
 
@@ -86,6 +86,14 @@ export function OptionalModsCard(props: {
                 checked={entry.optionalFor === "handheld"}
                 onChange={(e): void =>
                   props.onChange(m.id, e.target.checked ? { optionalFor: "handheld" } : { optionalFor: undefined })
+                }
+              />
+              <Checkbox
+                label="Starts unticked"
+                description="Players get it only if they tick it; a player who ticks it keeps it on updates."
+                checked={entry.optionalDefault === "off"}
+                onChange={(e): void =>
+                  props.onChange(m.id, e.target.checked ? { optionalDefault: "off" } : { optionalDefault: undefined })
                 }
               />
             </div>

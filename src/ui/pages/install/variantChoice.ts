@@ -8,7 +8,10 @@ import type { EhcollManifest } from "../../../types/ehcoll";
 import { looksLikeWine } from "../../../core/proton/detect";
 import {
   defaultVariantPicks,
+  offByDefaultMods,
+  offByDefaultSkips,
   picksFromSkipped,
+  saveOptionalTicks,
   readVariantPicks,
   saveVariantPicks,
   storeGroupSkips,
@@ -34,7 +37,13 @@ export async function initialVariantSkips(
   const handheldOnly = manifest.mods
     .filter((m) => m.state?.optional === true && m.state.optionalFor === "handheld" && m.state.variant === undefined)
     .map((m) => m.compareKey);
-  const skipsForDevice = handheld ? [] : handheldOnly;
+  // Off-by-default optionals start unticked unless the player ticked them last time (owner poll, 2026-11-30).
+  const offMods = offByDefaultMods(manifest.mods);
+  const skipsOff = await offByDefaultSkips(manifest.package.id, offMods);
+  if (offMods.length > 0) {
+    ehLog("info", "install.optional-off.preselected", { offByDefault: offMods.length, keptTicked: offMods.length - skipsOff.length });
+  }
+  const skipsForDevice = [...(handheld ? [] : handheldOnly), ...skipsOff];
   const groups = variantGroupsOf(manifest.mods);
   if (groups.size === 0) return skipsForDevice;
   const remembered = await readVariantPicks(manifest.package.id);
@@ -68,7 +77,9 @@ export function rememberVariantPicks(
   manifest: Partial<Pick<EhcollManifest, "mods" | "package">> | undefined,
   skipped: readonly string[],
 ): void {
-  const groups = variantGroupsOf(manifest?.mods ?? []);
-  if (groups.size === 0 || manifest?.package?.id === undefined) return;
+  if (manifest?.package?.id === undefined) return;
+  void saveOptionalTicks(manifest.package.id, offByDefaultMods(manifest.mods ?? []), new Set(skipped));
+  const groups = variantGroupsOf(manifest.mods ?? []);
+  if (groups.size === 0) return;
   void saveVariantPicks(manifest.package.id, picksFromSkipped(groups, new Set(skipped)));
 }

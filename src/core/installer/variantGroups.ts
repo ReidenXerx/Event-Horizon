@@ -24,6 +24,15 @@
  * nothing on Steam. A store Event Horizon cannot tell picks nothing until the
  * player answers which store their game is from (owner's pick: ask, never
  * guess the curator's store).
+ *
+ * ─── SETS (owner poll, 2026-11-30) ────────────────────────────────────
+ * Meridia's "Base" / "PC Ultra" tier spans several mods: some replace a Base
+ * mod, some only exist in Ultra. A version is therefore a LABEL, not a mod:
+ * every member carrying the picked label installs, every other is left out.
+ * One member per label is the old one-mod-per-version case. The pick behaves
+ * like versions: remembered by label, low-end pre-selects the label marked
+ * lowEnd, `default` names the label otherwise. Store groups stay one build
+ * per store and are never sets.
  * ──────────────────────────────────────────────────────────────────────
  */
 
@@ -84,8 +93,53 @@ export function filesEveryGroupProvides(
   const out = new Set<string>();
   for (const members of groups.values()) {
     if (!groupAlwaysInstalls(members)) continue;
-    const [first, ...rest] = members.map((m) => new Set(filesOf(m.compareKey)));
+    // What each choice installs: one store build, or every member of a label.
+    const [first, ...rest] = choicesOf(members).map((c) => new Set(c.members.flatMap((m) => filesOf(m.compareKey))));
     for (const f of first!) if (rest.every((s) => s.has(f))) out.add(f);
+  }
+  return out;
+}
+
+/** One choice in a group: a label and every member it installs. */
+export type VariantChoice = { label: string; members: VariantMember[]; lowEnd: boolean; isDefault: boolean };
+
+/**
+ * The choices a group offers, in manifest order of each label's first member.
+ * A store group's choices are its builds, one member each.
+ */
+export function choicesOf(members: readonly VariantMember[]): VariantChoice[] {
+  if (isStoreGroup(members)) {
+    return members.map((m) => ({ label: m.label, members: [m], lowEnd: m.lowEnd, isDefault: m.isDefault }));
+  }
+  const byLabel = new Map<string, VariantChoice>();
+  for (const m of members) {
+    const c = byLabel.get(m.label) ?? { label: m.label, members: [], lowEnd: false, isDefault: false };
+    c.members.push(m);
+    c.lowEnd ||= m.lowEnd;
+    c.isDefault ||= m.isDefault;
+    byLabel.set(m.label, c);
+  }
+  return [...byLabel.values()];
+}
+
+/** Is this a set group: a version label that installs more than one mod? */
+export function isSetGroup(members: readonly VariantMember[]): boolean {
+  return choicesOf(members).some((c) => c.members.length > 1);
+}
+
+/**
+ * Set-group shape problems, for the build: `lowEnd` or `default` marked on
+ * more than one label has no single answer for the preview to pre-select.
+ */
+export function versionSetProblems(groups: ReadonlyMap<string, readonly VariantMember[]>): string[] {
+  const out: string[] = [];
+  for (const [group, members] of groups) {
+    if (isStoreGroup(members)) continue;
+    const choices = choicesOf(members);
+    for (const [flag, has] of [["lowEnd", (c: VariantChoice) => c.lowEnd], ["default", (c: VariantChoice) => c.isDefault]] as const) {
+      const marked = choices.filter(has).map((c) => c.label);
+      if (marked.length > 1) out.push(`Version group "${group}" marks ${flag} on ${marked.length} versions (${marked.join(", ")}); mark one.`);
+    }
   }
   return out;
 }
@@ -215,7 +269,11 @@ export function defaultVariantPicks(
   return picks;
 }
 
-/** compareKeys of every member not picked: the optional mods this install leaves out. */
+/**
+ * compareKeys of every member not picked: the optional mods this install
+ * leaves out. A version pick keeps every member with its label (a set); a
+ * store pick keeps that one build.
+ */
 export function unpickedKeys(
   groups: ReadonlyMap<string, readonly VariantMember[]>,
   picks: ReadonlyMap<string, VariantMember>,
@@ -223,7 +281,11 @@ export function unpickedKeys(
   const out: string[] = [];
   for (const [group, members] of groups) {
     const pick = picks.get(group);
-    for (const m of members) if (m.compareKey !== pick?.compareKey) out.push(m.compareKey);
+    const store = isStoreGroup(members);
+    for (const m of members) {
+      const kept = pick !== undefined && (store ? m.compareKey === pick.compareKey : m.label === pick.label);
+      if (!kept) out.push(m.compareKey);
+    }
   }
   return out;
 }
@@ -239,6 +301,61 @@ export function picksFromSkipped(
     if (pick !== undefined) picks.set(group, pick);
   }
   return picks;
+}
+
+/**
+ * Optional mods the curator ships unticked (`optionalDefault: "off"`) that the
+ * player ticked: kept ticked on the next update (owner poll, 2026-11-30).
+ * Matched by compareKey or by name, because a bundled mod's key changes with
+ * its content between revisions.
+ */
+function ticksFile(packageId: string): string {
+  return getEventHorizonDir("choices", `${packageId}.optional-on.json`);
+}
+
+type OffByDefault = { compareKey: string; name: string };
+
+/** The off-by-default optional mods of a manifest (versions are picked, not ticked). */
+export function offByDefaultMods(
+  mods: ReadonlyArray<{ compareKey: string; name: string; state?: { optional?: true; optionalDefault?: "off"; variant?: unknown } }>,
+): OffByDefault[] {
+  return mods
+    .filter((m) => m.state?.optional === true && m.state.optionalDefault === "off" && m.state.variant === undefined)
+    .map((m) => ({ compareKey: m.compareKey, name: m.name }));
+}
+
+/** The off-by-default mods that start unticked: every one the player did not tick last time. */
+export async function offByDefaultSkips(packageId: string, mods: readonly OffByDefault[]): Promise<string[]> {
+  if (mods.length === 0) return [];
+  const on = await readOptionalTicks(packageId);
+  return mods.filter((m) => !on.keys.has(m.compareKey) && !on.names.has(m.name.toLowerCase())).map((m) => m.compareKey);
+}
+
+async function readOptionalTicks(packageId: string): Promise<{ keys: Set<string>; names: Set<string> }> {
+  try {
+    const raw = JSON.parse(await fsp.readFile(ticksFile(packageId), "utf8")) as { on?: Array<{ compareKey?: unknown; name?: unknown }> };
+    const on = Array.isArray(raw.on) ? raw.on : [];
+    return {
+      keys: new Set(on.map((e) => e.compareKey).filter((k): k is string => typeof k === "string")),
+      names: new Set(on.map((e) => e.name).filter((n): n is string => typeof n === "string").map((n) => n.toLowerCase())),
+    };
+  } catch {
+    return { keys: new Set(), names: new Set() };
+  }
+}
+
+/** Remember which off-by-default mods the player ticked (an untick forgets it). Never throws. */
+export async function saveOptionalTicks(packageId: string, mods: readonly OffByDefault[], skipped: ReadonlySet<string>): Promise<void> {
+  if (mods.length === 0) return;
+  try {
+    const on = mods.filter((m) => !skipped.has(m.compareKey));
+    const file = ticksFile(packageId);
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file, JSON.stringify({ on }, null, 2), "utf8");
+    ehLog("info", "optional-ticks.saved", { packageId, on: on.map((m) => m.name), offByDefault: mods.length });
+  } catch (err) {
+    ehLog("warn", "optional-ticks.save-failed", { packageId, err: String(err) });
+  }
 }
 
 function picksFile(packageId: string): string {

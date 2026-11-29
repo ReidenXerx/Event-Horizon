@@ -603,10 +603,11 @@ class InstallSession {
       ...(previousEnabledPlugins !== undefined ? { previousEnabledPlugins } : {}),
     });
   }
-  /** Pick one version of a mod offered in several: every other member of its group is left out. */
-  pickVariant(memberKeys: readonly string[], picked: string): void {
+  /** Pick one version: its members (several for a set version) install, every other member of the group is left out. */
+  pickVariant(memberKeys: readonly string[], picked: readonly string[]): void {
+    const keep = new Set(picked);
     for (const key of memberKeys) {
-      this.dispatch({ type: "set-optional-skipped", compareKey: key, skipped: key !== picked });
+      this.dispatch({ type: "set-optional-skipped", compareKey: key, skipped: !keep.has(key) });
     }
   }
 
