@@ -474,6 +474,7 @@ export function assessObservedLoadOrder(
     natives: new Set((obs.nativePluginNames ?? []).map((n) => n.trim().toLowerCase())),
     standing,
     ...(receipt.gameId !== undefined ? { gameId: receipt.gameId } : {}),
+    ...(obs.userPluginMasters !== undefined ? { playerRules: obs.userPluginMasters } : {}),
   });
 }
 

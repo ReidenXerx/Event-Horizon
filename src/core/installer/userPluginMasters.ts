@@ -32,6 +32,45 @@ export async function readUserPluginMasters(
     }
   }
   addPlayerRules(state, owned, out);
+  await addRuledCollectionMasters(state, owned, out);
+  return out;
+}
+
+/**
+ * When a player's rule moves one of the collection's plugins down, a
+ * collection patch for it must follow (repinPluginOrder, keepMastersAbove).
+ * So once any collection plugin carries a rule, the collection's plugins'
+ * masters are read too. Only then: with no rules, the curator's order is
+ * restored whole and its masters are already in order.
+ */
+async function addRuledCollectionMasters(
+  state: unknown,
+  owned: ReadonlySet<string>,
+  out: Record<string, string[]>,
+): Promise<void> {
+  if (!Object.keys(out).some((k) => owned.has(k))) return;
+  for (const p of readPluginList(state)) {
+    if (p.isNative || !owned.has(key(p.name)) || p.filePath === undefined) continue;
+    try {
+      const read = await readPluginHeader(p.filePath, undefined);
+      if (read.kind !== "ok") continue;
+      const list = (out[key(p.name)] ??= []);
+      for (const m of read.masters) if (!list.some((x) => key(x) === key(m))) list.push(m);
+      if (list.length === 0) delete out[key(p.name)];
+    } catch {
+      // Unreadable: it does not follow, the same answer as before.
+    }
+  }
+}
+
+/**
+ * The player's own LOOT "load after" rules, synchronously: what the drift
+ * check (loadOrderStatus, ruleMovedPlugins) needs to know which collection
+ * plugins a rule has moved on purpose. Same rules the re-pin keeps.
+ */
+export function readPlayerRules(state: unknown, curatorNames: readonly string[]): UserPluginMasters {
+  const out: Record<string, string[]> = {};
+  addPlayerRules(state, new Set(curatorNames.map(key)), out);
   return out;
 }
 

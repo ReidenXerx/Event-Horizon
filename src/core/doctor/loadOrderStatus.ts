@@ -43,7 +43,8 @@
 
 import { readPluginList } from "../curator/pluginPool";
 import { comparePluginOrder, type PluginOrderDrift, type PluginOrderEntry } from "../installer/checkPluginOrder";
-import { repinCuratorOrder, type UserPluginMasters } from "../installer/repinPluginOrder";
+import { repinCuratorOrder, ruleMovedPlugins, type UserPluginMasters } from "../installer/repinPluginOrder";
+import { readPlayerRules } from "../installer/userPluginMasters";
 
 const key = (name: string): string => name.trim().toLowerCase();
 
@@ -199,6 +200,11 @@ export function assessLoadOrder(args: {
   standing?: OrderStanding;
   /** The receipt's game, for the "not the active game" wording. */
   gameId?: string;
+  /**
+   * The player's own LOOT rules (readPlayerRules, or the re-pin's map): the
+   * collection plugins they move are not drift (ruleMovedPlugins).
+   */
+  playerRules?: UserPluginMasters;
 }): LoadOrderStatus {
   const { baseline, current, standing } = args;
   if (baseline === undefined || baseline.length === 0) return { kind: "no-baseline" };
@@ -216,8 +222,13 @@ export function assessLoadOrder(args: {
   }
   if (current === undefined) return { kind: "not-applicable" };
   const natives = args.natives ?? new Set<string>();
-  const curator = baseline.filter((p) => !natives.has(key(p.name)));
-  const user = current.filter((p) => !natives.has(key(p.name)));
+  const moved = ruleMovedPlugins(
+    baseline.map((p) => p.name),
+    current.map((p) => p.name),
+    args.playerRules ?? {},
+  );
+  const curator = baseline.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
+  const user = current.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
   const drift = comparePluginOrder(curator, user);
   const owned = drift.compared;
   const extra = drift.extra.length;
@@ -245,8 +256,11 @@ export function assessReceiptOrder(args: {
     natives: nativeNamesFromState(state),
     standing: standingOf(receipt, receipts, activeContextFromState(state)),
     gameId: receipt.gameId,
+    playerRules: readPlayerRules(state, baseline.map((p) => p.name)),
   });
 }
+
+export { ruleMovedPlugins };
 
 /**
  * Only these statuses describe an order this receipt owns that a re-apply

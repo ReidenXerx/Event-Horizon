@@ -5,8 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { assessLoadOrder, ruleMovedPlugins } from "../doctor/loadOrderStatus";
 import { repinCuratorOrder } from "./repinPluginOrder";
-import { readUserPluginMasters } from "./userPluginMasters";
+import { readPlayerRules, readUserPluginMasters } from "./userPluginMasters";
 
 const CURATOR = ["A.esp", "WCLI_Vault111.esp", "WCLI_Vault111_Previs.esp", "B.esp"];
 // After Sort with the rule: Labour moved WCLI later, so the collection's
@@ -29,7 +30,7 @@ describe("the re-pin keeps the player's own LOOT rules", () => {
     ]);
   });
 
-  it("a collection plugin ruled after the player's: the player's plugin moves up, the curator's order stands", async () => {
+  it("a collection plugin ruled after the player's moves below it, as LOOT's Sort puts it", async () => {
     const rules = await readUserPluginMasters(
       stateWith([
         { name: "wcli_vault111.esp", after: ["labour.esp"] },
@@ -37,13 +38,8 @@ describe("the re-pin keeps the player's own LOOT rules", () => {
       ]),
       CURATOR,
     );
-    expect(repinCuratorOrder(CURATOR, SORTED, rules)).toEqual([
-      "A.esp",
-      "Labour.esp",
-      "WCLI_Vault111.esp",
-      "WCLI_Vault111_Previs.esp",
-      "B.esp",
-    ]);
+    // Sort's placement stands: Labour is not lifted (the 10-27 version lifted it above B).
+    expect(repinCuratorOrder(CURATOR, SORTED, rules)).toEqual(SORTED);
   });
 
   it("the player's plugin ruled after a collection plugin moves below it", async () => {
@@ -63,5 +59,64 @@ describe("the re-pin keeps the player's own LOOT rules", () => {
     const order = ["B.esp", "WCLI_Vault111.esp", "A.esp", "Labour.esp"];
     const out = repinCuratorOrder(["B.esp", "WCLI_Vault111.esp", "A.esp"], order, rules);
     expect(out.indexOf("Labour.esp")).toBeGreaterThan(out.indexOf("A.esp"));
+  });
+});
+
+/**
+ * alasdairn's PC, Meridia 1.0.56, 2026-12-02: the HS player homes moved after
+ * Lux.esp (his own, late on purpose) were put back at #150 by every "Re-apply
+ * curator's order". Owner poll 2026-12-04: Re-apply honours the player's LOOT
+ * rules; the plugin ruled AFTER moves down, whichever side owns it.
+ */
+describe("Re-apply honours the player's rule by moving the collection's plugin (Meridia HS homes after Lux)", () => {
+  const curator = ["A.esp", "HS.esp", "HSPatch.esp", "B.esp", "C.esp"];
+  const rules = { "hs.esp": ["Lux.esp"] };
+
+  it("before: the old raise would have dragged Lux up above the HS home", () => {
+    // What alasdairn saw, without the rule: HS back in its curator slot above Lux.
+    const out = repinCuratorOrder(curator, ["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"], {});
+    expect(out.indexOf("HS.esp")).toBeLessThan(out.indexOf("Lux.esp"));
+  });
+
+  it("the HS home stays below Lux and Lux keeps its late slot", () => {
+    const sorted = ["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"];
+    const out = repinCuratorOrder(curator, sorted, { ...rules, "hspatch.esp": ["HS.esp"] });
+    expect(out).toEqual(["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"]);
+  });
+
+  it("a collection patch of the moved plugin follows it down (its masters are in the map)", () => {
+    // Rule just added, nothing sorted yet: Lux at the end.
+    const out = repinCuratorOrder(curator, ["A.esp", "HS.esp", "HSPatch.esp", "B.esp", "C.esp", "Lux.esp"], {
+      ...rules,
+      "hspatch.esp": ["HS.esp"],
+    });
+    expect(out).toEqual(["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"]);
+  });
+
+  it("with no rules of the player's own, the curator's order comes back whole", () => {
+    const out = repinCuratorOrder(curator, ["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"], {});
+    expect(out.filter((n) => n !== "Lux.esp")).toEqual(curator);
+  });
+
+  it("readPlayerRules keeps the player's rule and drops the curator's own", () => {
+    const state = stateWith([
+      { name: "HS.esp", after: ["Lux.esp"] },
+      { name: "B.esp", after: ["A.esp"] },
+    ]);
+    expect(readPlayerRules(state, curator)).toEqual({ "hs.esp": ["Lux.esp"] });
+  });
+
+  it("the drift check does not call the rule's move drift, nor the patch that followed", () => {
+    const current = ["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp"];
+    expect([...ruleMovedPlugins(curator, current, rules)].sort()).toEqual(["hs.esp", "hspatch.esp"]);
+    const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));
+    expect(assessLoadOrder({ baseline: on(curator), current: on(current) }).kind).toBe("drifted");
+    expect(assessLoadOrder({ baseline: on(curator), current: on(current), playerRules: rules }).kind).toBe("matches");
+  });
+
+  it("still calls real drift drift: B and C swapped stays drifted with the rule", () => {
+    const current = ["A.esp", "C.esp", "B.esp", "Lux.esp", "HS.esp", "HSPatch.esp"];
+    const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));
+    expect(assessLoadOrder({ baseline: on(curator), current: on(current), playerRules: rules }).kind).toBe("drifted");
   });
 });
