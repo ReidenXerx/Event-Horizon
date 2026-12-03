@@ -10,15 +10,23 @@
  * not own: those are the ones that can end up above a collection plugin they
  * depend on. A plugin we cannot read is simply absent, and keeps LOOT's slot.
  */
+import { ehLog } from "../logging/ehLog";
 import { readPluginList } from "../curator/pluginPool";
 import { readPluginHeader } from "../manifest/pluginMasters";
 import type { UserPluginMasters } from "./repinPluginOrder";
 
 const key = (name: string): string => name.trim().toLowerCase();
 
+/**
+ * Where the player's rules come from when Vortex's state has none. Defaults
+ * to `<Vortex userData>/<gameId>/userlist.yaml`; a test passes its own.
+ */
+export type DiskUserlistReader = (gameId: string) => ReadonlyArray<{ name: string; after: readonly string[] }> | undefined;
+
 export async function readUserPluginMasters(
   state: unknown,
   curatorNames: readonly string[],
+  readDisk?: DiskUserlistReader,
 ): Promise<UserPluginMasters> {
   const owned = new Set(curatorNames.map(key));
   const out: Record<string, string[]> = {};
@@ -31,7 +39,7 @@ export async function readUserPluginMasters(
       // Unreadable is the same answer as unknown: LOOT's slot stands.
     }
   }
-  addPlayerRules(state, owned, out);
+  addPlayerRules(state, owned, out, readDisk);
   await addRuledCollectionMasters(state, owned, out);
   return out;
 }
@@ -68,10 +76,61 @@ async function addRuledCollectionMasters(
  * check (loadOrderStatus, ruleMovedPlugins) needs to know which collection
  * plugins a rule has moved on purpose. Same rules the re-pin keeps.
  */
-export function readPlayerRules(state: unknown, curatorNames: readonly string[]): UserPluginMasters {
+export function readPlayerRules(
+  state: unknown,
+  curatorNames: readonly string[],
+  readDisk?: DiskUserlistReader,
+): UserPluginMasters {
   const out: Record<string, string[]> = {};
-  addPlayerRules(state, new Set(curatorNames.map(key)), out);
+  addPlayerRules(state, new Set(curatorNames.map(key)), out, readDisk);
   return out;
+}
+
+function activeGameOf(state: unknown): string | undefined {
+  const s = state as {
+    settings?: { profiles?: { activeProfileId?: string } };
+    persistent?: { profiles?: Record<string, { gameId?: string }> };
+  };
+  const id = s?.settings?.profiles?.activeProfileId;
+  return id === undefined ? undefined : s?.persistent?.profiles?.[id]?.gameId;
+}
+
+const defaultDiskReader: DiskUserlistReader = (gameId) => {
+  try {
+    // Lazily: the paths module reaches into vortex-api, which a pure caller need not load.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getVortexUserDataPath } = require("../paths/appDataPaths") as typeof import("../paths/appDataPaths");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readUserlistPluginsFromDisk } = require("./userlistOnDisk") as typeof import("./userlistOnDisk");
+    return readUserlistPluginsFromDisk(gameId, getVortexUserDataPath());
+  } catch {
+    return undefined;
+  }
+};
+
+/** The last source logged, so a drift check on every state change logs one line, not hundreds. */
+let lastSourceLogged = "";
+
+/**
+ * The player's LOOT plugin entries: Vortex's state, or, when that has none,
+ * the userlist.yaml Vortex loads it from (userlistOnDisk.ts: the state was
+ * empty for minutes after a Vortex start on alasdairn's PC, 2026-12-04).
+ */
+function userlistPlugins(state: unknown, readDisk: DiskUserlistReader = defaultDiskReader): unknown[] {
+  const fromState = (state as { userlist?: { plugins?: unknown } } | undefined)?.userlist?.plugins;
+  if (Array.isArray(fromState) && fromState.length > 0) return fromState;
+  const gameId = activeGameOf(state);
+  const fromDisk = gameId === undefined ? undefined : readDisk(gameId);
+  const source = `${gameId ?? "-"}|${fromDisk === undefined ? "none" : fromDisk.length}`;
+  if (source !== lastSourceLogged) {
+    lastSourceLogged = source;
+    ehLog("info", "loadorder.player-rules.from-disk", {
+      gameId,
+      why: "Vortex's userlist state is empty",
+      entries: fromDisk?.length ?? null,
+    });
+  }
+  return fromDisk === undefined ? [] : [...fromDisk];
 }
 
 /**
@@ -80,9 +139,13 @@ export function readPlayerRules(state: unknown, curatorNames: readonly string[])
  * the player's plugins on either side. A rule between two of the collection's
  * own plugins is left out: re-applying the curator's order means that order.
  */
-function addPlayerRules(state: unknown, owned: ReadonlySet<string>, out: Record<string, string[]>): void {
-  const plugins = (state as { userlist?: { plugins?: unknown } } | undefined)?.userlist?.plugins;
-  if (!Array.isArray(plugins)) return;
+function addPlayerRules(
+  state: unknown,
+  owned: ReadonlySet<string>,
+  out: Record<string, string[]>,
+  readDisk?: DiskUserlistReader,
+): void {
+  const plugins = userlistPlugins(state, readDisk);
   for (const entry of plugins as Array<{ name?: unknown; after?: unknown }>) {
     if (typeof entry?.name !== "string" || !Array.isArray(entry.after)) continue;
     const self = key(entry.name);
