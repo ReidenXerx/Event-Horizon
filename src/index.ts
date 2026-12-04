@@ -214,6 +214,8 @@ function init(context: types.IExtensionContext): boolean {
     // A plugins.txt rewritten outside Vortex (Fallout 4 AE's own load-order
     // manager wiped the owner's) is caught and offered back.
     void import("./core/doctor/pluginWipeGuard").then(({ startPluginWipeGuard }) => startPluginWipeGuard(context.api));
+    // A start that never activated the profile (Vortex.exe --game <the active game>) loads no plugins and saves none.
+    void import("./core/doctor/halfStartGuard").then(({ startHalfStartGuard }) => startHalfStartGuard(context.api));
     // The agents' control channel: only if the user turned it on. The
     // one-time offer waits for Vortex's own startup dialogs to settle.
     void import("./core/control/controlService").then(({ startControlChannelIfEnabled, showControlPromoOnce }) => {

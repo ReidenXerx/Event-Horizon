@@ -7,6 +7,8 @@ import { util, __testGame, __testPaths } from "@nexusmods/vortex-api";
 import { _setLastActivationForTest } from "./activationSettle";
 
 vi.mock("./gameProcess", () => ({ isProcessRunning: vi.fn(async () => false) }));
+const halfStart = vi.hoisted(() => ({ value: undefined as { gameId: string; since: string } | undefined }));
+vi.mock("../doctor/halfStartGuard", () => ({ vortexHalfStarted: () => halfStart.value }));
 /** Restore points go to a temp file, never the real Vortex folder. */
 vi.mock("./restorePoints", async (orig) => {
   const m = (await orig()) as typeof import("./restorePoints");
@@ -680,6 +682,18 @@ describe("reinstalling an archive already in the pool", () => {
 });
 
 describe("plugins.setEnabled / plugins.apply", () => {
+  it("refuses plugin writes while Vortex is half-started (alasdairn's PC, 2026-12-04: Vortex.exe --game skyrimse)", async () => {
+    halfStart.value = { gameId: "fallout4", since: "2026-12-04T00:23:37.000Z" };
+    try {
+      await expect(runVerb(v.api as any, "plugins.setEnabled", { names: ["A.esp"], enabled: false })).rejects.toMatchObject({
+        code: "vortex-half-started",
+      });
+      expect(v.state.loadOrder["a.esp"].enabled).toBe(true);
+    } finally {
+      halfStart.value = undefined;
+    }
+  });
+
   it("disables and enables by name, reports unknown names, and reads the state back", async () => {
     const r = (await run("plugins.setEnabled", { names: ["A.esp", "nope.esp"], enabled: false })) as any;
     expect(v.state.loadOrder["a.esp"].enabled).toBe(false);

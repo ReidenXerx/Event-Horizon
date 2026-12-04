@@ -64,6 +64,7 @@ import { bucketArchives, checkCleanupRequest, type ArchiveBucket } from "../cura
 import { readDownloads } from "../curator/runCleanup";
 import { getModArchivePath } from "../archiveHashing";
 import { ehLog } from "../logging/ehLog";
+import { vortexHalfStarted } from "../doctor/halfStartGuard";
 import { collectDistinctModTypes } from "../deploymentManifest";
 import { isProcessRunning } from "./gameProcess";
 import { guardGameClosed, guardKnownMods, guardSetGamePath, type GuardResult } from "./guards";
@@ -766,6 +767,17 @@ export async function runVerb(api: types.IExtensionApi, name: string, body: Verb
     ...(pluginsChangedDialog(api) !== undefined ? { pluginListChanged: { waiting: true, answerWith: "pluginsChanged.answer" } } : {}),
   });
   const writesPluginsTxt = PLUGINS_TXT_WRITERS.has(name);
+  // A Vortex that never activated the profile writes no plugins.txt, and a deploy there switched 2124 plugins off (halfStartGuard.ts).
+  const half = vortexHalfStarted();
+  if (half !== undefined && (writesPluginsTxt || name === "loadOrder.reapply") && body["dryRun"] !== true) {
+    throw new ControlError(
+      "vortex-half-started",
+      `Vortex started without loading the ${half.gameId} profile's plugins (started with --game or --profile for the active game?), ` +
+        `so it writes no plugins.txt and a deploy can switch every plugin off. Close Vortex and start it with no arguments, then retry.`,
+      409,
+      { since: half.since },
+    );
+  }
   const restorePoint = verb.restorePoint === true && body["dryRun"] !== true ? takeRestorePoint(api, name) : undefined;
   try {
     // Already asking before the command: answer it first when told how, else say so instead of a write that cannot land.

@@ -14,6 +14,7 @@ Published on [Nexus Mods](https://www.nexusmods.com/site/mods/2235): 0.1.0-alpha
 ### Fixed
 - The "plugin list was wiped" notice names the right game, and no longer appears for a moment right after a profile switch.
 - Applying a plugin list through the control channel now fails when Vortex did not write plugins.txt.
+- Warns when Vortex was started without loading your plugin list (started with a --game option), which can switch every plugin off on the next deploy.
 
 ## [0.2.144] — 2026-12-04
 ### Fixed
