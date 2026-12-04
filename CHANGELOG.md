@@ -1,7 +1,7 @@
 # Changelog
 
 Everything that changed in Event Horizon, newest first, written for the people who use it. Since the first commit
-in April 2026 that is about 400 changes across 266 builds.
+in April 2026 that is about 400 changes across 267 builds.
 
 Until 0.1.0-alpha.149 builds were numbered `0.1.0-alpha.N`. From **0.1.151** the build number is the patch number:
 Vortex ignores everything after the dash when it decides whether an extension has an update, so an alpha number
@@ -9,6 +9,11 @@ could never reach you as one.
 
 Published on [Nexus Mods](https://www.nexusmods.com/site/mods/2235): 0.1.0-alpha.85 and 0.1.0-alpha.94
 (7 September 2026), then 0.1.151 to 0.1.164 as the alpha, and from 0.2.0 the beta.
+
+## [0.2.145] — 2026-12-04
+### Fixed
+- The "plugin list was wiped" notice names the right game, and no longer appears for a moment right after a profile switch.
+- Applying a plugin list through the control channel now fails when Vortex did not write plugins.txt.
 
 ## [0.2.144] — 2026-12-04
 ### Fixed
