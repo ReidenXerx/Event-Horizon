@@ -718,9 +718,13 @@ describe("plugins.setEnabled / plugins.apply", () => {
 
   it("checks plugins.txt on disk and says which active plugins it lacks", async () => {
     disk.entries = [{ name: "A.esp", enabled: true }];
-    const r = (await run("plugins.apply", { order: [{ name: "A.esp", enabled: true }, { name: "C.esl", enabled: true }] })) as any;
-    expect(r.pluginsTxt).toMatchObject({ read: true, active: 1, missingActiveCount: 1, missingActive: ["C.esl"] });
-    expect(r.verified.pluginsTxt).toBe(false);
+    // alasdairn's PC, 2026-12-04: this used to return ok:true (verified.pluginsTxt false) while the game loaded the old file.
+    await expect(
+      run("plugins.apply", { order: [{ name: "A.esp", enabled: true }, { name: "C.esl", enabled: true }] }),
+    ).rejects.toMatchObject({
+      code: "plugins-txt-not-written",
+      details: { missingActive: ["C.esl"], pluginsTxt: { read: true, active: 1, missingActiveCount: 1 } },
+    });
   });
 
   it("rejects a malformed list before touching anything", async () => {

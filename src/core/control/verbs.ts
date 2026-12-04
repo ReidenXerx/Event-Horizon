@@ -1637,16 +1637,19 @@ async function waitForQuietPlugins(api: types.IExtensionApi): Promise<void> {
 async function pluginsTxtOnDisk(api: types.IExtensionApi, gameId: string, wants: readonly PluginWant[]): Promise<Record<string, unknown>> {
   const store = readDiscovery(api.getState(), gameId).store;
   const expectActive = new Set(wants.filter((w) => w.enabled).map((w) => toPluginId(w.name)));
+  const expectOff = new Set(wants.filter((w) => !w.enabled).map((w) => toPluginId(w.name)));
   let file = await readUserPluginsTxt(gameId, store);
   for (let waited = 0; waited < PLUGIN_SETTLE_MS; waited += 500) {
     const active = new Set((file ?? []).filter((e) => e.enabled).map((e) => toPluginId(e.name)));
-    if (file !== undefined && [...expectActive].every((id) => active.has(id))) break;
+    if (file !== undefined && [...expectActive].every((id) => active.has(id)) && [...expectOff].every((id) => !active.has(id))) break;
     await new Promise((r) => setTimeout(r, 500));
     file = await readUserPluginsTxt(gameId, store);
   }
   if (file === undefined) return { read: false };
   const active = new Set(file.filter((e) => e.enabled).map((e) => toPluginId(e.name)));
   const missingActive = wants.filter((w) => w.enabled && !active.has(toPluginId(w.name))).map((w) => w.name);
+  // Asked off, still starred in the file: the game loads it.
+  const unexpectedActive = wants.filter((w) => !w.enabled && active.has(toPluginId(w.name))).map((w) => w.name);
   // Relative order of the asked-for plugins as the FILE has them: the game loads this, whatever Vortex's state says.
   const pos = new Map(file.map((e, i) => [toPluginId(e.name), i]));
   let outOfOrder = 0;
@@ -1667,9 +1670,51 @@ async function pluginsTxtOnDisk(api: types.IExtensionApi, gameId: string, wants:
     active: active.size,
     missingActive: missingActive.slice(0, 50),
     missingActiveCount: missingActive.length,
+    unexpectedActive: unexpectedActive.slice(0, 50),
+    unexpectedActiveCount: unexpectedActive.length,
     outOfOrder,
     firstOutOfOrder,
   };
+}
+
+/**
+ * Vortex's state took the list, but plugins.txt (what the game loads) does
+ * not have it: Vortex's plugin writer is not writing. alasdairn's PC,
+ * 2026-12-04: plugins.apply returned ok:true with 2204 enabled in state while
+ * plugins.txt kept its 15:59 mtime, without Hearthbrew.esp and with the
+ * removed Grid Inventory.esp still starred. Plugins Vortex does not list are
+ * left out: it cannot write those.
+ */
+export function pluginsTxtNotWritten(
+  disk: Record<string, unknown>,
+  unknown: readonly string[],
+): { missingActive: string[]; unexpectedActive: string[] } | undefined {
+  if (disk["read"] !== true) return undefined;
+  const skip = new Set(unknown.map(toPluginId));
+  const keep = (v: unknown): string[] =>
+    (Array.isArray(v) ? (v as string[]) : []).filter((n) => !skip.has(toPluginId(n)));
+  const missingActive = keep(disk["missingActive"]);
+  const unexpectedActive = keep(disk["unexpectedActive"]);
+  return missingActive.length > 0 || unexpectedActive.length > 0 ? { missingActive, unexpectedActive } : undefined;
+}
+
+function assertPluginsTxtWritten(disk: Record<string, unknown>, unknown: readonly string[]): void {
+  const gap = pluginsTxtNotWritten(disk, unknown);
+  if (gap === undefined) return;
+  ehLog("warn", "plugins.txt.not-written", {
+    missingActive: gap.missingActive.length,
+    unexpectedActive: gap.unexpectedActive.length,
+    first: [...gap.missingActive, ...gap.unexpectedActive].slice(0, 5),
+  });
+  throw new ControlError(
+    "plugins-txt-not-written",
+    `Vortex's state has the list, but plugins.txt on disk does not: ${gap.missingActive.length} plugin(s) should be ` +
+      `enabled there and are not, ${gap.unexpectedActive.length} should be off and are still enabled. Vortex is not ` +
+      `writing its plugin list; the game would load the file. Do not deploy; restart Vortex (it reloads plugins.txt from ` +
+      `disk) and check again.`,
+    500,
+    { pluginsTxt: disk, ...gap },
+  );
 }
 
 const lc = (v: unknown): string => String(v ?? "").toLowerCase();
@@ -3442,6 +3487,7 @@ export const VERBS: Record<string, Verb> = {
         });
       }
       const disk = await pluginsTxtOnDisk(api, gameId, wants);
+      assertPluginsTxtWritten(disk, check.unknown);
       return {
         gameId,
         profileId,
@@ -3521,6 +3567,7 @@ export const VERBS: Record<string, Verb> = {
         );
       }
       const disk = await pluginsTxtOnDisk(api, gameId, wants);
+      assertPluginsTxtWritten(disk, check.unknown);
       if (!sort && disk["read"] === true && Number(disk["outOfOrder"]) > 0) {
         throw new ControlError(
           "plugins-txt-order",
