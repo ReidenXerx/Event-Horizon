@@ -150,6 +150,26 @@ function mastersFromState(state: unknown): (name: string) => readonly string[] |
   return (name) => byLower.get(name.toLowerCase());
 }
 
+/**
+ * Pure: the notice's text. Only Fallout 4 has a known outside writer (AE's own
+ * load-order manager); alasdairn's Skyrim profile, 2026-12-04, was told it
+ * was Fallout 4's doing.
+ */
+export function wipeMessage(gameId: string, now: number, before: number, savedAt: string): string {
+  const cause =
+    gameId === "fallout4"
+      ? "Something outside Vortex rewrote plugins.txt (Fallout 4 AE's own load-order manager does this)."
+      : "Something switched them off, or Vortex found plugins.txt empty when it loaded it.";
+  return (
+    `Only ${now} of your ${before} plugins are still enabled in this profile. ${cause} ` +
+    `Restore brings back the last good list from ${new Date(savedAt).toLocaleString()}; ` +
+    `plugin changes made after that are undone.`
+  );
+}
+
+/** A collapse must still be there this long after it was first seen before it is reported. */
+export const CONFIRM_MS = 15000;
+
 function sameList(a: readonly PluginSnapshotEntry[], b: readonly PluginSnapshotEntry[]): boolean {
   return a.length === b.length && a.every((x, i) => x.name === b[i]!.name && x.enabled === b[i]!.enabled);
 }
@@ -180,6 +200,8 @@ export function startPluginWipeGuard(api: types.IExtensionApi): void {
   let warned = "";
   /** The master-breaking list already refused, so one bad reorder is one log line. */
   let refused = "";
+  /** A collapse seen once and waiting for its confirming second look. */
+  let pendingSince: { key: string; at: number } | undefined;
 
   const look = (): void => {
     try {
@@ -198,16 +220,29 @@ export function startPluginWipeGuard(api: types.IExtensionApi): void {
       if (verdict.kind === "collapsed" && snapshot !== undefined) {
         const key = `${profileId}|${snapshot.savedAt}`;
         if (warned === key) return;
+        // Right after a profile switch Vortex holds the new game's list with
+        // nothing enabled for a few seconds (owner's machine, 2026-12-03
+        // 18:51Z: "0 of 1677" 5 s after FO4 -> Skyrim, healthy again with no
+        // one touching it). Only a collapse that is still there on a second
+        // look is reported.
+        if (pendingSince === undefined || pendingSince.key !== key) {
+          pendingSince = { key, at: Date.now() };
+          ehLog("info", "plugins.wipe.suspected", { gameId, profileId, before: verdict.before, now: verdict.now, entries: list.length });
+          schedule(CONFIRM_MS);
+          return;
+        }
+        if (Date.now() - pendingSince.at < CONFIRM_MS) {
+          schedule(CONFIRM_MS - (Date.now() - pendingSince.at));
+          return;
+        }
+        pendingSince = undefined;
         warned = key;
         ehLog("warn", "plugins.wipe.detected", { gameId, profileId, before: verdict.before, now: verdict.now, entries: list.length });
         api.sendNotification?.({
           id: WIPE_NOTIFICATION_ID,
           type: "warning",
           title: "Your plugin list was wiped",
-          message:
-            `Only ${verdict.now} of your ${verdict.before} plugins are still enabled in this profile. Something outside Vortex ` +
-            `rewrote plugins.txt (Fallout 4 AE's own load-order manager does this). Restore brings back the last good list ` +
-            `from ${new Date(snapshot.savedAt).toLocaleString()}.`,
+          message: wipeMessage(gameId, verdict.now, verdict.before, snapshot.savedAt),
           displayMS: undefined,
           actions: [
             {
@@ -235,6 +270,10 @@ export function startPluginWipeGuard(api: types.IExtensionApi): void {
       }
 
       // Healthy: back from a wipe, or simply a change. Keep the last good list current.
+      if (pendingSince !== undefined) {
+        ehLog("info", "plugins.wipe.cleared", { gameId, profileId, active, entries: list.length, afterMs: Date.now() - pendingSince.at });
+        pendingSince = undefined;
+      }
       if (warned.startsWith(`${profileId}|`)) {
         api.dismissNotification?.(WIPE_NOTIFICATION_ID);
         warned = "";

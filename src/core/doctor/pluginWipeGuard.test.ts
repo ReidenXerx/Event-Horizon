@@ -3,7 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { describe, expect, it } from "vitest";
 
-import { assessWipe, loadSnapshot, snapshotPath, worthSaving, type PluginSnapshot } from "./pluginWipeGuard";
+import { assessWipe, loadSnapshot, snapshotPath, wipeMessage, worthSaving, type PluginSnapshot } from "./pluginWipeGuard";
 
 const snap = (active: number, entries: number): PluginSnapshot => ({
   profileId: "S1xCt4Cbj1x",
@@ -54,5 +54,17 @@ describe("snapshots on disk", () => {
     fs.writeFileSync(file, JSON.stringify(snap(3, 4)));
     expect(loadSnapshot("a/b:c", root)?.active).toBe(3);
     expect(loadSnapshot("missing", root)).toBeUndefined();
+  });
+});
+
+describe("wipeMessage", () => {
+  // alasdairn's Skyrim profile, 2026-12-04, was told Fallout 4 AE did it.
+  it("names Fallout 4's own writer only on Fallout 4", () => {
+    const savedAt = "2026-12-03T22:26:08.000Z";
+    expect(wipeMessage("fallout4", 0, 900, savedAt)).toContain("Fallout 4 AE");
+    const sky = wipeMessage("skyrimse", 0, 2124, savedAt);
+    expect(sky).not.toContain("Fallout");
+    expect(sky).toContain("Only 0 of your 2124 plugins");
+    expect(sky).toContain("plugin changes made after that are undone");
   });
 });
