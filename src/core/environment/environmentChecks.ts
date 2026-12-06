@@ -453,10 +453,39 @@ function ownedMasterSteps(gameId: string, gameName: string, store: string | unde
       "Then load the collection again.",
     ];
   }
+  if (gameId === "fallout4") {
+    // therealkujokaos, 2026-12-06: he had the free next-gen Creations; the other 46 files were Anniversary Edition content.
+    const upgrade =
+      s === "steam"
+        ? `On Steam, buy the Fallout 4 Anniversary Edition upgrade. Then start the game and download its Creations from the Creations menu.`
+        : `Install the Anniversary Edition upgrade from the store you bought ${gameName} from, then download its Creations from the game's Creations menu.`;
+    return [
+      `Most Creation Club files come with the Anniversary Edition upgrade. ${upgrade}`,
+      "Anything still missing after that is a separate Creation: buy and download it in the game's Creations menu.",
+      "Then load the collection again.",
+    ];
+  }
   return [
     "Creation Club content is owned per account: download it in the game's Creations menu (the Creation Club, in older versions of the game), or install it from your store if the store sells it.",
     "Then load the collection again.",
   ];
+}
+
+/**
+ * The missing files as the player knows them: one entry per Creation (its title, from the build), files with
+ * no recorded title by name. A Creation is usually three files (plugin + two archives) but only its plugin is
+ * a master, so the grouping mostly matters where one Creation ships several plugins.
+ */
+export function missingCreationNames(missing: readonly string[], titles: Readonly<Record<string, string>> | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const file of missing) {
+    const name = titles?.[file.trim().toLowerCase()] ?? file;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
 }
 
 /**
@@ -474,6 +503,8 @@ export function decideOwnedMasters(input: {
   store: string | undefined;
   /** `manifest.game.userOwnedMasters`. */
   recorded: readonly string[] | undefined;
+  /** `manifest.game.userOwnedMasterTitles`: lower-case file → Creation title. */
+  titles?: Readonly<Record<string, string>> | undefined;
   dataDir: string | undefined;
   /** Lower-case names in the Data folder; undefined when it could not be read. */
   present: ReadonlySet<string> | undefined;
@@ -500,13 +531,15 @@ export function decideOwnedMasters(input: {
       ...(input.dataDir !== undefined ? [`Folder: ${input.dataDir}`] : []),
     ]);
   }
-  const more = missing.length > NAMES_SHOWN ? `, and ${missing.length - NAMES_SHOWN} more` : "";
+  const names = missingCreationNames(missing, input.titles);
+  const named = input.titles !== undefined && names.some((n) => !missing.includes(n));
+  const more = names.length > NAMES_SHOWN ? `, and ${names.length - NAMES_SHOWN} more` : "";
   return {
     id: "owned-masters",
     status: "blocked",
     title: `${gameName} is missing ${missing.length} of the ${files} this collection needs.`,
     lines: [
-      `Missing: ${missing.slice(0, NAMES_SHOWN).join(", ")}${more}.`,
+      `${named ? `Missing Creations (${names.length})` : "Missing"}: ${names.slice(0, NAMES_SHOWN).join(", ")}${more}.`,
       "The collection's plugins need them as masters. Without them the game closes while it loads, with no error message.",
       ...(input.dataDir !== undefined ? [`Looked in: ${input.dataDir}`] : []),
     ],

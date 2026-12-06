@@ -2618,6 +2618,8 @@ export async function runBuildPipeline(
   const { gateOnMasters } = await import(
     "../../../core/manifest/gateOnMasters"
   );
+  // Creation titles from the curator's catalog, for the player's "missing" list.
+  let creationTitles: ReadonlyMap<string, string> = new Map();
   const masterGate = await gateOnMasters({
     gameId,
     gameDir: flagGameDir,
@@ -2653,6 +2655,7 @@ export async function runBuildPipeline(
         localGameDir = undefined;
       }
       const allow = await loadCreationAllowlist(flagGameDir, localGameDir);
+      creationTitles = allow.titles;
       return { creations: allow.names };
     })()),
     optionalPlugins: (() => {
@@ -2855,6 +2858,14 @@ export async function runBuildPipeline(
       ...(masterGate.userOwnedMasters !== undefined
         ? { userOwnedMasters: masterGate.userOwnedMasters }
         : {}),
+      ...(() => {
+        const titles: Record<string, string> = {};
+        for (const file of masterGate.userOwnedMasters ?? []) {
+          const title = creationTitles.get(file.toLowerCase());
+          if (title !== undefined) titles[file.toLowerCase()] = title;
+        }
+        return Object.keys(titles).length > 0 ? { userOwnedMasterTitles: titles } : {};
+      })(),
       ...(masterGate.optionalOwnedMasters !== undefined
         ? { optionalOwnedMasters: masterGate.optionalOwnedMasters }
         : {}),

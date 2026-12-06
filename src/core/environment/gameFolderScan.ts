@@ -625,10 +625,12 @@ export async function loadVanillaList(
 export async function loadCreationAllowlist(
   gameDir: string,
   localGameDir: string | undefined,
-): Promise<CreationAllowlist & { sources: string[] }> {
+): Promise<CreationAllowlist & { sources: string[]; titles: Map<string, string> }> {
   const names = new Set<string>();
   const stems = new Set<string>();
   const sources: string[] = [];
+  /** Lower-case file name → the Creation's title, from the catalog (a build records these for players). */
+  const titles = new Map<string, string>();
   try {
     for (const name of await fsp.readdir(gameDir)) {
       if (!name.toLowerCase().endsWith(".ccc")) continue;
@@ -647,14 +649,16 @@ export async function loadCreationAllowlist(
   if (localGameDir !== undefined) {
     const catalog = path.join(localGameDir, "ContentCatalog.txt");
     try {
-      const json = JSON.parse(await fsp.readFile(catalog, "utf8")) as Record<string, { Files?: unknown }>;
+      const json = JSON.parse(await fsp.readFile(catalog, "utf8")) as Record<string, { Files?: unknown; Title?: unknown }>;
       sources.push(catalog);
       for (const item of Object.values(json)) {
         if (!Array.isArray(item?.Files)) continue;
+        const title = typeof item.Title === "string" && item.Title.trim().length > 0 ? item.Title.trim() : undefined;
         for (const f of item.Files) {
           if (typeof f !== "string") continue;
           const lower = f.trim().toLowerCase();
           names.add(lower);
+          if (title !== undefined) titles.set(lower, title);
           if (!ARCHIVE.test(lower)) stems.add(lower.replace(/\.[^.]+$/, ""));
         }
       }
@@ -662,7 +666,7 @@ export async function loadCreationAllowlist(
       // Absent or unparseable: nothing downloaded in-game that we can vouch for.
     }
   }
-  return { names, stems, sources };
+  return { names, stems, sources, titles };
 }
 
 /** Sibling folders whose names differ only in letter case. */

@@ -479,6 +479,18 @@ function validateGame(
           ),
         }
       : {}),
+    ...(() => {
+      // Lenient like the list: only string → non-empty string entries survive.
+      const raw = obj.userOwnedMasterTitles;
+      if (!isObject(raw)) return {};
+      const titles: Record<string, string> = {};
+      for (const [file, title] of Object.entries(raw)) {
+        if (typeof title === "string" && title.trim().length > 0 && file.trim().length > 0) {
+          titles[file.trim().toLowerCase()] = title.trim();
+        }
+      }
+      return Object.keys(titles).length > 0 ? { userOwnedMasterTitles: titles } : {};
+    })(),
   };
 }
 

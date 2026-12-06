@@ -16,6 +16,7 @@ import {
   classifyGameFolder,
   groupEntries,
   isOnLoadSurface,
+  loadCreationAllowlist,
   loadVanillaList,
   scanGameFolder,
   walkFolder,
@@ -367,7 +368,9 @@ describe("scanGameFolder", () => {
     write(path.join(g, "Fallout4.ccc"), "ccTest.esl\n");
     write(path.join(g, "Data", "ccTest.esl"));
     write(path.join(g, "Data", "ccTest - Main.ba2"));
-    write(path.join(local, "ContentCatalog.txt"), JSON.stringify({ "CSV2_x": { Files: ["cccatalog.esm", "cccatalog - main.ba2"] } }));
+    write(path.join(local, "ContentCatalog.txt"), JSON.stringify({ "CSV2_x": { Files: ["cccatalog.esm", "cccatalog - main.ba2"], Title: "Catalog Creation" } }));
+    // A build records each Creation's title for the player's "missing" list.
+    expect((await loadCreationAllowlist(g, local)).titles.get("cccatalog.esm")).toBe("Catalog Creation");
     write(path.join(g, "Data", "cccatalog.esm"));
     write(path.join(g, "Data", "cccatalog - Main.ba2"));
     write(

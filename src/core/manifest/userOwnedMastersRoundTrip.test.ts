@@ -46,3 +46,32 @@ describe("game.userOwnedMasters reaches the player", () => {
     expect(mixed.manifest.game.userOwnedMasters).toEqual(["ccBGSSSE001-Fish.esm"]);
   });
 });
+
+describe("game.userOwnedMasterTitles reaches the player", () => {
+  const titlesBuild = (userOwnedMasterTitles: Record<string, string> | undefined): string => {
+    const { manifest } = buildManifest({
+      snapshot: { exportedAt: "2026-12-06T00:00:00.000Z", gameId: "fallout4", profileId: "p", count: 0, mods: [] },
+      package: { id: "11111111-2222-4333-8444-555555555555", name: "Test Collection", version: "1.0.0", author: "A Curator" },
+      game: {
+        version: "1.11.240.0",
+        userOwnedMasters: ["ccBGSFO4044-HellfirePowerArmor.esl"],
+        ...(userOwnedMasterTitles !== undefined ? { userOwnedMasterTitles } : {}),
+      },
+      vortex: { version: "1.13.7", deploymentMethod: "hardlink" },
+    } as never);
+    return JSON.stringify(manifest);
+  };
+
+  it("survives build and parse; empty or absent is not written", () => {
+    const titles = { "ccbgsfo4044-hellfirepowerarmor.esl": "Hellfire Power Armor" };
+    expect(parseManifest(titlesBuild(titles)).manifest.game.userOwnedMasterTitles).toEqual(titles);
+    expect("userOwnedMasterTitles" in parseManifest(titlesBuild({})).manifest.game).toBe(false);
+    expect("userOwnedMasterTitles" in parseManifest(titlesBuild(undefined)).manifest.game).toBe(false);
+  });
+
+  it("keeps only string titles, keyed lower-case, never failing the package", () => {
+    const odd = parseManifest(rawWith({ userOwnedMasterTitles: { "ccA.esl": "A", "ccB.esl": 7, "ccC.esl": " " } }));
+    expect(odd.manifest.game.userOwnedMasterTitles).toEqual({ "cca.esl": "A" });
+    expect("userOwnedMasterTitles" in parseManifest(rawWith({ userOwnedMasterTitles: ["A"] })).manifest.game).toBe(false);
+  });
+});

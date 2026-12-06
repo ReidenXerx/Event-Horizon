@@ -242,6 +242,14 @@ export type GameMetadata = {
    */
   userOwnedMasters?: string[];
   /**
+   * The Creation each of `userOwnedMasters` belongs to, by lower-case file
+   * name, from the curator's `ContentCatalog.txt` (therealkujokaos, 2026-12-06:
+   * 46 bare `cc*` names, and he could not tell which Creations to get). The
+   * player's own catalog cannot name a Creation they never downloaded, so the
+   * build records it. Optional; a file without an entry shows by name.
+   */
+  userOwnedMasterTitles?: Record<string, string>;
+  /**
    * Creations the collection supports but does not require (owner,
    * 2026-10-06). Enabled at the curator's spot before any installer runs when
    * the player owns them; skipped, and never reported, when they do not.

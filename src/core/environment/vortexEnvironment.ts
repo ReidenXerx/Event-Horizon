@@ -142,7 +142,7 @@ export function gatherPreflightFacts(args: {
   externalDependencies?: readonly EhcollExternalDependency[];
   gameIni?: EhcollGameIni;
   /** An install's collection: `{ recorded: manifest.game.userOwnedMasters }`. */
-  ownedMasters?: { recorded: readonly string[] | undefined };
+  ownedMasters?: { recorded: readonly string[] | undefined; titles?: Readonly<Record<string, string>> };
   /** The collection is already installed here (an update): keep MCM's player settings. */
   keepPlayerSettings?: boolean;
 }): PreflightFacts {

@@ -82,7 +82,7 @@ export type PreflightFacts = {
    * collection to ask, so absent means "not an install" and the check does not run; `recorded` undefined means the
    * package predates the list.
    */
-  ownedMasters?: { recorded: readonly string[] | undefined };
+  ownedMasters?: { recorded: readonly string[] | undefined; titles?: Readonly<Record<string, string>> };
   wine: boolean;
   /** Windows' real Documents folder (the known folder), as Vortex reports it. */
   documentsPath?: string;
@@ -446,6 +446,7 @@ export async function runEnvironmentPreflight(
         gameName: facts.gameName,
         store: facts.store,
         recorded,
+        titles: facts.ownedMasters.titles,
         dataDir: data?.dir,
         present: data?.names,
       }),

@@ -646,7 +646,7 @@ async function checkEnvironment(
       gameId,
       externalDependencies: manifest.externalDependencies,
       ...(manifest.gameIni !== undefined ? { gameIni: manifest.gameIni } : {}),
-      ownedMasters: { recorded: manifest.game.userOwnedMasters },
+      ownedMasters: { recorded: manifest.game.userOwnedMasters, titles: manifest.game.userOwnedMasterTitles },
       // An update of the collection already installed keeps MCM's player settings.
       keepPlayerSettings: (await readReceipt(getVortexUserDataPath(), manifest.package.id)) !== undefined,
     });

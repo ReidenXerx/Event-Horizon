@@ -203,6 +203,7 @@ export type BuildManifestInput = {
     store?: string;
     /** From the master gate; absent when it could read no plugin. See GameMetadata. */
     userOwnedMasters?: string[];
+    userOwnedMasterTitles?: Record<string, string>;
     optionalOwnedMasters?: string[];
   };
 
@@ -543,6 +544,9 @@ export function buildManifest(input: BuildManifestInput): BuildManifestResult {
         : {}),
       ...(input.game.userOwnedMasters !== undefined
         ? { userOwnedMasters: [...input.game.userOwnedMasters] }
+        : {}),
+      ...(input.game.userOwnedMasterTitles !== undefined && Object.keys(input.game.userOwnedMasterTitles).length > 0
+        ? { userOwnedMasterTitles: { ...input.game.userOwnedMasterTitles } }
         : {}),
     },
     vortex: {

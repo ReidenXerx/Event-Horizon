@@ -201,8 +201,27 @@ describe("decideOwnedMasters", () => {
     );
     const fo4 = decideOwnedMasters({ ...base, gameId: "fallout4", gameName: G, recorded: ["ccBGSFO4001-PipBoy(Black).esl"], present: new Set() });
     expect(fo4.status).toBe("blocked");
-    expect(fo4.steps.join(" ")).not.toMatch(/Anniversary/);
+    expect(fo4.steps[0]).toMatch(/^Most Creation Club files come with the Anniversary Edition upgrade\. Install the Anniversary Edition upgrade from the store/);
     expect(fo4.steps[0]).toMatch(/Creations menu/);
+    const fo4Steam = decideOwnedMasters({ ...base, gameId: "fallout4", gameName: G, store: "steam", recorded: ["ccBGSFO4001-PipBoy(Black).esl"], present: new Set() });
+    expect(fo4Steam.steps[0]).toMatch(/On Steam, buy the Fallout 4 Anniversary Edition upgrade\./);
+  });
+
+  // therealkujokaos, 2026-12-06: 46 bare cc* names, and he could not tell which Creations to get.
+  it("names the missing Creations by the titles the build recorded, one entry per Creation", () => {
+    const fo4Recorded = ["ccBGSFO4044-HellfirePowerArmor.esl", "ccBGSFO4115-X02.esl", "ccFSVFO4007-Halloween.esl", "ccOTHERFO4-A.esl", "ccOTHERFO4-B.esl"];
+    const titles = {
+      "ccbgsfo4044-hellfirepowerarmor.esl": "Hellfire Power Armor",
+      "ccbgsfo4115-x02.esl": "X-02 Power Armor",
+      "ccotherfo4-a.esl": "Two-Plugin Creation",
+      "ccotherfo4-b.esl": "Two-Plugin Creation",
+    };
+    const c = decideOwnedMasters({ ...base, gameId: "fallout4", gameName: G, recorded: fo4Recorded, titles, present: new Set(["ccfsvfo4007-halloween.esl"]) });
+    expect(c.title).toBe(`${G} is missing 4 of the 5 Creation Club files this collection needs.`);
+    expect(c.lines[0]).toBe("Missing Creations (3): Hellfire Power Armor, X-02 Power Armor, Two-Plugin Creation.");
+    // A file the build had no title for still shows, by name.
+    const partial = decideOwnedMasters({ ...base, gameId: "fallout4", gameName: G, recorded: fo4Recorded, titles, present: new Set() });
+    expect(partial.lines[0]).toBe("Missing Creations (4): Hellfire Power Armor, X-02 Power Armor, ccFSVFO4007-Halloween.esl, Two-Plugin Creation.");
   });
 
   // An old package was never asked; refusing it on a check it predates would be the check's fault.
