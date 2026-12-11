@@ -407,7 +407,7 @@ export async function readDeployedFiles(
 const unknown = (reason: string): VanillaList => ({ kind: "unknown", reason });
 
 /** Steam's record, when the game sits in a Steam library. `undefined` = not a Steam install. */
-async function readSteamRecord(gameDir: string, tried: string[]): Promise<VanillaList | undefined> {
+async function readSteamRecord(gameDir: string, tried: string[], executable?: string): Promise<VanillaList | undefined> {
   const commonDir = path.dirname(gameDir);
   const steamapps = path.dirname(commonDir);
   if (path.basename(commonDir).toLowerCase() !== "common" || path.basename(steamapps).toLowerCase() !== "steamapps") {
@@ -442,9 +442,11 @@ async function readSteamRecord(gameDir: string, tried: string[]): Promise<Vanill
   }
   if (matches.length === 0) return undefined;
 
-  const files = new Map<string, StoreFile>();
+  const perApp: StoreFile[][] = [];
   const used: string[] = [];
   for (const { acfPath, app } of matches) {
+    const appFiles: StoreFile[] = [];
+    perApp.push(appFiles);
     tried.push(acfPath);
     if (app.stateFlags !== undefined && app.stateFlags !== STEAM_FULLY_INSTALLED) {
       return unknown(`Steam reports app ${app.appId} is not fully installed or is updating (StateFlags ${app.stateFlags}), so its file list is in flux.`);
@@ -478,11 +480,36 @@ async function readSteamRecord(gameDir: string, tried: string[]): Promise<Vanill
           `Steam's depot manifest ${fileName} could not be read${manifest?.filenamesEncrypted === true ? " (file names are encrypted)" : ""}.`,
         );
       }
-      for (const f of manifest.files) {
+      appFiles.push(...manifest.files);
+    }
+  }
+  /**
+   * The game's own app(s) are the ones listing its executable; the rest are
+   * companions installed into the same folder (the Creation Kit). A missing
+   * companion file is not a damaged game: moonstriker2514 (Meridia, 2026-12-12)
+   * was told 56 game files were missing — CreationKit.exe, Data/Scripts.zip —
+   * after a downgrade, and to verify, which would have undone the downgrade.
+   * Companion files still count as the store's (never foreign) when present.
+   */
+  const exe = executable !== undefined ? segmentsOf(executable).join("/").toLowerCase() : undefined;
+  const listsExe = (list: StoreFile[]): boolean => exe !== undefined && list.some((f) => f.path.toLowerCase() === exe);
+  const anyListsExe = perApp.some(listsExe);
+  const files = new Map<string, StoreFile>();
+  for (const list of perApp) {
+    if (anyListsExe && !listsExe(list)) continue;
+    for (const f of list) {
+      const key = f.path.toLowerCase();
+      const prior = files.get(key);
+      if (prior === undefined) files.set(key, f);
+      else if (prior.size !== f.size) files.set(key, { path: prior.path, required: true }); // two depots disagree: size unknown
+    }
+  }
+  if (anyListsExe) {
+    for (const list of perApp) {
+      if (listsExe(list)) continue;
+      for (const f of list) {
         const key = f.path.toLowerCase();
-        const prior = files.get(key);
-        if (prior === undefined) files.set(key, f);
-        else if (prior.size !== f.size) files.set(key, { path: prior.path, required: true }); // two depots disagree: size unknown
+        if (!files.has(key)) files.set(key, { ...f, required: false });
       }
     }
   }
@@ -599,7 +626,7 @@ export async function loadVanillaList(
 ): Promise<VanillaList> {
   const tried: string[] = [];
   const list =
-    (await readSteamRecord(gameDir, tried)) ??
+    (await readSteamRecord(gameDir, tried, options.executable)) ??
     (await readGogRecord(gameDir, tried)) ??
     (await readGogHashdbRecord(gameDir, tried)) ??
     unknown(

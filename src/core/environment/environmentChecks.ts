@@ -733,6 +733,8 @@ export function decideBinaryImports(input: {
 export function decideGameFolder(input: {
   gameName: string;
   scan: GameFolderScan;
+  /** The game's executable, relative to its folder: when it differs from the store's, the game was downgraded. */
+  executable?: string | undefined;
 }): EnvironmentCheck {
   const { report, deployedCount } = input.scan;
   const toolDlls = input.scan.toolDlls ?? [];
@@ -771,10 +773,26 @@ export function decideGameFolder(input: {
       `${report.vanillaMissing.length} game file${report.vanillaMissing.length === 1 ? " is" : "s are"} missing (${report.vanillaMissing.slice(0, 3).join(", ")}${report.vanillaMissing.length > 3 ? ", …" : ""}).`,
     );
   }
+  /**
+   * ─── A DOWNGRADE IS NOT DAMAGE ────────────────────────────────────────
+   * Steam's record is always its newest build, so a game downgraded on purpose
+   * (as Meridia's instructions say) differs from it: the exe, the launcher,
+   * a shader archive. "Verify the game files" then UNDOES the downgrade
+   * (moonstriker2514, 2026-12-12). The executable being among the differing
+   * files is the tell; the files are still listed, as expected.
+   */
+  const exeKey = input.executable !== undefined ? input.executable.split(/[\\/]/).join("/").toLowerCase() : undefined;
+  const downgraded =
+    exeKey !== undefined && report.vanillaSizeMismatch.some((m) => m.path.toLowerCase() === exeKey);
   if (report.vanillaSizeMismatch.length > 0) {
     lines.push(
       `${report.vanillaSizeMismatch.length} game file${report.vanillaSizeMismatch.length === 1 ? " differs" : "s differ"} from the store's copy (${report.vanillaSizeMismatch.slice(0, 3).map((m) => m.path).join(", ")}${report.vanillaSizeMismatch.length > 3 ? ", …" : ""}).`,
     );
+    if (downgraded) {
+      lines.push(
+        `The game's executable is one of them: ${input.gameName} is a different version from the store's current one, as after a downgrade. Expected if you downgraded on purpose.`,
+      );
+    }
   }
   const presenceOnly =
     report.vanilla.source === "gog"
@@ -809,21 +827,30 @@ export function decideGameFolder(input: {
    * about to be purged and quarantined, which is a real thing to know before
    * clicking. It is the severity that was the lie, not the text.
    */
-  if (unmanaged.length === 0 && report.vanillaMissing.length === 0 && report.vanillaSizeMismatch.length === 0) {
+  if (unmanaged.length === 0 && report.vanillaMissing.length === 0 && (report.vanillaSizeMismatch.length === 0 || downgraded)) {
     return {
       id: "game-folder",
       status: "info",
-      title: `The ${input.gameName} folder holds a Vortex deployment and nothing foreign.`,
+      title: downgraded
+        ? `The ${input.gameName} folder is a downgraded game${deployedCount > 0 ? " with a Vortex deployment" : ""}, nothing foreign.`
+        : `The ${input.gameName} folder holds a Vortex deployment and nothing foreign.`,
       lines: [
         ...lines,
         `Checked against ${report.vanilla.detail}`,
         ...presenceOnly,
         ...toolLines,
       ],
-      steps,
+      steps: [
+        ...steps,
+        ...(downgraded ? ["Do not verify the game files in your store: that would undo the downgrade."] : []),
+      ],
     };
   }
-  if (report.vanillaMissing.length > 0 || report.vanillaSizeMismatch.length > 0) {
+  if (downgraded) {
+    steps.push(
+      "If you downgraded on purpose, do not verify the game files in your store: that would undo the downgrade. Re-run your downgrade to restore anything missing.",
+    );
+  } else if (report.vanillaMissing.length > 0 || report.vanillaSizeMismatch.length > 0) {
     steps.push("Verify the game files in your store (Steam: Verify integrity; GOG Galaxy: Verify / Repair).");
   }
   return {

@@ -319,6 +319,14 @@ describe("loadVanillaList", () => {
         "Data/Fallout4.esm",
         "Fallout4.exe",
       ]);
+      // A missing Creation Kit is not a damaged game (moonstriker2514, 2026-12-12).
+      expect(list.kind === "known" ? list.files.filter((f) => !f.required).map((f) => f.path) : []).toEqual([
+        "CreationKit.exe",
+      ]);
+      expect(list.kind === "known" ? list.files.filter((f) => f.required).map((f) => f.path).sort() : []).toEqual([
+        "Data/Fallout4.esm",
+        "Fallout4.exe",
+      ]);
     });
 
     it("is unknown while Steam is updating the game", async () => {

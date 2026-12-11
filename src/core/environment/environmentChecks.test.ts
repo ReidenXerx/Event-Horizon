@@ -388,6 +388,40 @@ describe("decideGameFolder", () => {
       }).status,
     ).toBe("warning");
   });
+
+  it("calls a differing executable a downgrade and never says to verify (moonstriker2514, 2026-12-12)", () => {
+    const downgrade = [
+      { path: "Data/Skyrim - Shaders.bsa", expected: 1, actual: 2 },
+      { path: "SkyrimSE.exe", expected: 1, actual: 2 },
+      { path: "SkyrimSELauncher.exe", expected: 1, actual: 2 },
+    ];
+    const c = decideGameFolder({ gameName: G, executable: "SkyrimSE.exe", scan: scan({ vanillaSizeMismatch: downgrade }, 12) });
+    expect(c.status).toBe("info");
+    expect(c.title).toMatch(/downgraded game/);
+    expect(c.lines.join("\n")).toMatch(/3 game files differ/);
+    expect(c.steps.join("\n")).toMatch(/Do not verify/);
+    expect(c.steps.join("\n")).not.toMatch(/Verify integrity/);
+    expect(blockingChecks([c])).toEqual([]);
+
+    // Something foreign beside it: still a warning, still no Verify.
+    const dirty = decideGameFolder({
+      gameName: G,
+      executable: "SkyrimSE.exe",
+      scan: scan({ vanillaSizeMismatch: downgrade, vanillaMissing: ["Data/Skyrim.esm"] }, 12),
+    });
+    expect(dirty.status).toBe("warning");
+    expect(dirty.steps.join("\n")).toMatch(/do not verify/);
+    expect(dirty.steps.join("\n")).not.toMatch(/Verify integrity/);
+
+    // An altered file that is not the executable: verify, as before.
+    const altered = decideGameFolder({
+      gameName: G,
+      executable: "SkyrimSE.exe",
+      scan: scan({ vanillaSizeMismatch: [{ path: "Data/Skyrim.esm", expected: 1, actual: 2 }] }, 12),
+    });
+    expect(altered.status).toBe("warning");
+    expect(altered.steps.join("\n")).toMatch(/Verify integrity/);
+  });
 });
 
 describe("describeBlockedChecks", () => {

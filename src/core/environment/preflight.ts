@@ -511,7 +511,7 @@ export async function runEnvironmentPreflight(
       vanilla,
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
     });
-    report.checks.push(decideGameFolder({ gameName: facts.gameName, scan: report.folder }));
+    report.checks.push(decideGameFolder({ gameName: facts.gameName, scan: report.folder, executable: facts.executable }));
     report.checks.push(decideFolderCase({ gameName: facts.gameName, scan: report.folder }));
   }
 
