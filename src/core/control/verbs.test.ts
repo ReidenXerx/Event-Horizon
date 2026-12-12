@@ -202,7 +202,7 @@ function fakeVortex() {
         }
         if (a.type === "SET_PLUGIN_ENABLED") {
           const id = String(a.payload.pluginName).toLowerCase();
-          if (state.loadOrder[id] !== undefined) state.loadOrder[id].enabled = a.payload.enabled;
+          state.loadOrder[id] = { ...(state.loadOrder[id] ?? {}), enabled: a.payload.enabled }; // Vortex: setSafe
         }
         if (a.type === "STUB_ADD_MOD_RULE") {
           const m = state.persistent.mods[a.payload.gameId][a.payload.modId];
@@ -698,6 +698,17 @@ describe("plugins.setEnabled / plugins.apply", () => {
     const r = (await run("plugins.setEnabled", { names: ["A.esp", "nope.esp"], enabled: false })) as any;
     expect(v.state.loadOrder["a.esp"].enabled).toBe(false);
     expect(r).toMatchObject({ changed: 1, unknown: ["nope.esp"], verified: { state: "matches" } });
+  });
+
+  it("enables a listed plugin whose load-order entry has no enabled flag (Fallout-collection, 2026-12-12)", async () => {
+    v.state.session.plugins.pluginList["hudframework.esm"] = {};
+    v.state.loadOrder["hudframework.esm"] = { name: "HUDFramework.esm" };
+    const r = (await run("plugins.setEnabled", { names: ["HUDFramework.esm"], enabled: true })) as any;
+    expect(v.state.loadOrder["hudframework.esm"].enabled).toBe(true);
+    expect(r).toMatchObject({ changed: 1, unknown: [], verified: { state: "matches" } });
+    delete v.state.loadOrder["hudframework.esm"];
+    const again = (await run("plugins.setEnabled", { names: ["HUDFramework.esm"], enabled: true })) as any;
+    expect(again).toMatchObject({ changed: 1, verified: { state: "matches" } });
   });
 
   it("refuses a profile that is not the active one: plugin state lives there only", async () => {

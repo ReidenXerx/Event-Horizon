@@ -3483,10 +3483,17 @@ export const VERBS: Record<string, Verb> = {
       if (typeof body["enabled"] !== "boolean") throw new ControlError("bad-request", `"enabled" (boolean) is required.`);
       const wants = (names as string[]).map((name) => ({ name, enabled: body["enabled"] as boolean }));
       const current = readEnabledState(api);
+      // A plugin Vortex lists but whose load-order entry has no enabled flag
+      // (a name it knew unticked, now supplied by another mod) is OFF, as
+      // checkPlugins reads it. Skipping it left it off and failed the check
+      // (Fallout-collection, Ivy stand-in mod, 2026-12-12).
+      const listed = new Map(readPluginList(api.getState()).map((p) => [toPluginId(p.name), p]));
       let changed = 0;
       for (const w of wants) {
         const id = toPluginId(w.name);
-        if (current[id] === undefined || current[id] === w.enabled) continue;
+        const plugin = listed.get(id);
+        const now = current[id] ?? (plugin !== undefined && !plugin.isNative ? false : undefined);
+        if (now === undefined || now === w.enabled) continue;
         dispatchRaw(api, ACTION_SET_PLUGIN_ENABLED, { pluginName: w.name, enabled: w.enabled });
         changed += 1;
       }
