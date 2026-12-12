@@ -668,10 +668,11 @@ async function answerPluginsChanged(api: types.IExtensionApi, answer: string): P
   }
   await waitForQuietPlugins(api);
   // Order only: Creations and the game's own masters are never in plugins.txt, so an "enabled" check would misfire.
+  // (Passing enabled:false without orderOnly reported every active plugin as unexpectedActive: Fallout-collection, 2026-12-12.)
   const order = [...readPluginList(api.getState())]
     .sort((a, b) => (a.loadOrder ?? 0) - (b.loadOrder ?? 0))
     .map((p) => ({ name: p.name, enabled: false }));
-  const disk = await pluginsTxtOnDisk(api, activeGame(api), order);
+  const disk = await pluginsTxtOnDisk(api, activeGame(api), order, true);
   return { answer, pressed: label, pluginsTxt: disk, verified: { dialogClosed: true, pluginsTxtOrder: disk["read"] === true && disk["outOfOrder"] === 0 } };
 }
 
@@ -1646,10 +1647,17 @@ async function waitForQuietPlugins(api: types.IExtensionApi): Promise<void> {
 }
 
 /** What plugins.txt on DISK says, after Vortex has had a moment to flush it. The game reads this file, not Vortex's state. */
-async function pluginsTxtOnDisk(api: types.IExtensionApi, gameId: string, wants: readonly PluginWant[]): Promise<Record<string, unknown>> {
+async function pluginsTxtOnDisk(
+  api: types.IExtensionApi,
+  gameId: string,
+  wants: readonly PluginWant[],
+  orderOnly = false,
+): Promise<Record<string, unknown>> {
   const store = readDiscovery(api.getState(), gameId).store;
-  const expectActive = new Set(wants.filter((w) => w.enabled).map((w) => toPluginId(w.name)));
-  const expectOff = new Set(wants.filter((w) => !w.enabled).map((w) => toPluginId(w.name)));
+  // orderOnly: `enabled` in wants means nothing, so no enabled expectation is waited for or reported.
+  const enabledWants = orderOnly ? [] : wants;
+  const expectActive = new Set(enabledWants.filter((w) => w.enabled).map((w) => toPluginId(w.name)));
+  const expectOff = new Set(enabledWants.filter((w) => !w.enabled).map((w) => toPluginId(w.name)));
   let file = await readUserPluginsTxt(gameId, store);
   for (let waited = 0; waited < PLUGIN_SETTLE_MS; waited += 500) {
     const active = new Set((file ?? []).filter((e) => e.enabled).map((e) => toPluginId(e.name)));
@@ -1659,9 +1667,9 @@ async function pluginsTxtOnDisk(api: types.IExtensionApi, gameId: string, wants:
   }
   if (file === undefined) return { read: false };
   const active = new Set(file.filter((e) => e.enabled).map((e) => toPluginId(e.name)));
-  const missingActive = wants.filter((w) => w.enabled && !active.has(toPluginId(w.name))).map((w) => w.name);
+  const missingActive = enabledWants.filter((w) => w.enabled && !active.has(toPluginId(w.name))).map((w) => w.name);
   // Asked off, still starred in the file: the game loads it.
-  const unexpectedActive = wants.filter((w) => !w.enabled && active.has(toPluginId(w.name))).map((w) => w.name);
+  const unexpectedActive = enabledWants.filter((w) => !w.enabled && active.has(toPluginId(w.name))).map((w) => w.name);
   // Relative order of the asked-for plugins as the FILE has them: the game loads this, whatever Vortex's state says.
   const pos = new Map(file.map((e, i) => [toPluginId(e.name), i]));
   let outOfOrder = 0;

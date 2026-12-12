@@ -503,6 +503,8 @@ describe("pluginsChanged: Vortex's 'Plugin list changed outside Vortex' question
     const r = (await run("pluginsChanged.answer", { answer: "keep" })) as any;
     expect(pressed).toBe("Keep");
     expect(r).toMatchObject({ pressed: "Keep", verified: { dialogClosed: true, pluginsTxtOrder: true } });
+    // Order only: active plugins are not "unexpected" (Fallout-collection, 2026-12-12: 1158 of 1158 reported).
+    expect(r.pluginsTxt).toMatchObject({ unexpectedActiveCount: 0, missingActiveCount: 0 });
   });
 
   it("pluginsChanged.answer fails when plugins.txt still disagrees with Vortex", async () => {
