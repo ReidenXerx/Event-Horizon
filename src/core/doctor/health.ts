@@ -391,6 +391,8 @@ export interface HealthReceiptView {
   mods: ReadonlyArray<{ vortexModId: string; compareKey: string; name: string }>;
   /** Mods installed by an earlier revision and dropped by the curator since. */
   retiredMods?: ReadonlyArray<{ vortexModId: string; retiredInVersion?: string }>;
+  /** The player's own mods carried from the previous revision; never "extra". */
+  playerModsCarried?: readonly string[];
   rulesApplication?: {
     appliedRuleCount?: number;
     baselinePluginOrder?: readonly (PluginOrderEntry & {
@@ -732,13 +734,18 @@ export function evaluateHealth(
       enabled,
     });
     const n = extra.length;
+    const carriedOn = (receipt.playerModsCarried ?? []).filter((id) => enabled.has(id)).length;
+    const onlyOurs =
+      carriedOn > 0
+        ? `Only the collection's mods and the ${carriedOn} of your own you carried over from the previous revision are switched on.`
+        : "Only the collection's mods are switched on.";
     checks.push({
       id: "extra-mods",
       title: "Mods not in the collection",
       status: n === 0 ? "healthy" : "drifted",
       summary:
         n === 0
-          ? "Only the collection's mods are switched on."
+          ? onlyOurs
           : `${n} mod${n === 1 ? " that is" : "s that are"} not part of the collection ${n === 1 ? "is" : "are"} switched on. ` +
             `Switching ${n === 1 ? "it" : "them"} off is reversible: nothing is removed, and you can switch your own back on in Vortex's Mods tab.`,
       detail: detailList(extra.map((m) => m.name)),

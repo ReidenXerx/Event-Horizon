@@ -352,6 +352,11 @@ export function parseReceipt(raw: string): InstallReceipt {
       },
     );
   }
+  if (Array.isArray(obj.playerModsCarried)) {
+    out.playerModsCarried = obj.playerModsCarried.filter(
+      (x: unknown): x is string => typeof x === "string" && x.length > 0,
+    );
+  }
   if (Array.isArray(obj.pluginFlagChanges)) {
     out.pluginFlagChanges = obj.pluginFlagChanges.filter(
       (x: unknown): x is { plugin: string; wasLight: boolean } =>

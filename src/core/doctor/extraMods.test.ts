@@ -30,6 +30,16 @@ describe("modsToSwitchOff", () => {
     expect(off.map((m) => m.vortexModId)).toEqual(["mac11", "deagle", "old-ivy-mod"]);
   });
 
+  it("leaves on the player's own mods they carried from the previous revision (deer_butt, 2026-12-13)", () => {
+    const off = modsToSwitchOff({
+      receipt: { ...receipt, playerModsCarried: ["mac11"] },
+      otherCollectionModIds: [],
+      pool,
+      enabled: new Set(["ivy-auto-revolver", "mac11", "deagle"]),
+    });
+    expect(off.map((m) => m.vortexModId)).toEqual(["deagle"]);
+  });
+
   it("finds nothing when only the collection's mods are on", () => {
     expect(modsToSwitchOff({ receipt, otherCollectionModIds: [], pool, enabled: new Set(["ivy-auto-revolver"]) })).toEqual([]);
   });
@@ -69,6 +79,13 @@ describe("the extra-mods check", () => {
     expect(c?.status).toBe("drifted");
     expect(c?.heal?.action).toBe("disable-extra-mods");
     expect(c?.detail.join(" ")).toContain(".38 Machine Pistol");
+  });
+
+  it("is healthy when the only outside mod is one the player carried over, and names it as carried", () => {
+    const c = evaluateHealth({ ...view, playerModsCarried: ["mac11"] }, obs({})).find((x) => x.id === "extra-mods");
+    expect(c?.status).toBe("healthy");
+    expect(c?.heal).toBeUndefined();
+    expect(c?.summary).toContain("the 1 of your own you carried over");
   });
 
   it("stands down in a curator's build profile (Fallout-collection, 2026-11-06: queued Rev 28 mods)", () => {

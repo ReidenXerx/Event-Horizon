@@ -5987,6 +5987,7 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
       iniTweaks: iniTweakApplication.enabledKeys,
       previousMods: previousReceiptMods,
       previousRetired: previousReceipt?.retiredMods ?? [],
+      playerModsCarried: carried,
     });
 
     let receiptPath: string;
@@ -7679,6 +7680,8 @@ function buildReceipt(args: {
   previousMods?: readonly InstallReceiptMod[];
   /** The previous receipt's `retiredMods`, carried forward (see retiredMods.ts). */
   previousRetired?: readonly InstallReceiptRetiredMod[];
+  /** The player's own mods this run switched on from the previous revision. */
+  playerModsCarried?: readonly string[];
 }): InstallReceipt {
   const {
     ctx,
@@ -7928,6 +7931,10 @@ function buildReceipt(args: {
       : {}),
     // Ours from earlier revisions and dropped since, so uninstall can reach them.
     ...(retiredMods.length > 0 ? { retiredMods } : {}),
+    // The player's own mods carried from the previous revision; the Doctor leaves them on.
+    ...((args.playerModsCarried?.length ?? 0) > 0
+      ? { playerModsCarried: [...args.playerModsCarried!] }
+      : {}),
   };
 }
 

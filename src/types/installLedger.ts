@@ -296,6 +296,16 @@ export type InstallReceipt = {
    */
   iniTweaks?: { compareKey: string; tweak: string }[];
   /**
+   * The player's own mods (Vortex ids) this run switched on because the player
+   * chose to carry them from the previous revision's profile.
+   *
+   * The Doctor's "Mods not in the collection" check flagged exactly these, and
+   * Repair all switched them off again (deer_butt, Ivy Rev 39 -> 40,
+   * 2026-12-13). Dudu, 2026-12-13: the Doctor accepts carried mods. Absent on
+   * older receipts and when nothing was carried.
+   */
+  playerModsCarried?: string[];
+  /**
    * Mods Event Horizon installed for an EARLIER revision of this collection
    * that the current revision no longer ships.
    *

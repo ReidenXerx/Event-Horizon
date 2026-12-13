@@ -26,6 +26,8 @@ export function modsToSwitchOff(args: {
   receipt: {
     mods: ReadonlyArray<{ vortexModId: string; compareKey: string; name: string }>;
     retiredMods?: ReadonlyArray<{ vortexModId: string; retiredInVersion?: string }>;
+    /** The player's own mods carried from the previous revision: theirs, kept on. */
+    playerModsCarried?: readonly string[];
   };
   /** Mod ids of other collections installed into the same profile. */
   otherCollectionModIds: readonly string[];
@@ -50,7 +52,11 @@ export function modsToSwitchOff(args: {
     mods,
     modState,
   });
-  return [...found.extra, ...found.dropped]
+  // Carried on the player's own choice at the update (Dudu, 2026-12-13: the Doctor
+  // accepts them). Before this the Doctor called them "not in the collection"
+  // and Repair all switched them off again (deer_butt, Ivy Rev 39 -> 40).
+  const carried = new Set(args.receipt.playerModsCarried ?? []);
+  return [...found.extra.filter((m) => !carried.has(m.vortexModId)), ...found.dropped]
     .map((m) => ({ vortexModId: m.vortexModId, name: m.name }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
