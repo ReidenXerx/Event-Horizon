@@ -145,10 +145,12 @@ export function generatedFolderKey(relPath: string): string {
  * scan then offers them for cleaning, as it did before the key existed.
  */
 export function generatedFolderPrefixes(
-  mods: ReadonlyArray<{ state?: { modType?: string; generatedFolders?: string[] } }>,
+  mods: ReadonlyArray<{ state?: { modType?: string; generatedFolders?: string[] } }> | undefined,
 ): string[] {
   const out = new Set<string>();
-  for (const m of mods) {
+  // Tolerant of a manifest without a mod list: the install gate must never
+  // fail its own check over a key this only reads.
+  for (const m of mods ?? []) {
     const type = m.state?.modType;
     const root = type === undefined || type === "" ? "data/" : type === "dinput" ? "" : undefined;
     if (root === undefined) continue;

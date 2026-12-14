@@ -30,6 +30,10 @@ describe("generatedFolderPrefixes", () => {
       ]),
     ).toEqual(["data/celloffsets/", "data/f4se/plugins/cache/", "reshade-cache/"]);
   });
+
+  it("returns nothing for a manifest without a mod list", () => {
+    expect(generatedFolderPrefixes(undefined)).toEqual([]);
+  });
 });
 
 describe("the clean-game scan and generated folders", () => {
