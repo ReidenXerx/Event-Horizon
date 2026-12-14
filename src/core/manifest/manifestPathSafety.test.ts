@@ -103,6 +103,11 @@ describe("the files a mirrored mod leaves to its own archive", () => {
     expect(manifest.mods[0]!.state.volatileFiles).toEqual(["F4SE/Plugins/Addictol_SNCT.ini"]);
   });
 
+  it("keeps the folders a curator declared generated, dropping one outside the mod's folder (rcro, 2026-12-14)", () => {
+    const { manifest } = parseManifest(withMod({ ...BASE_STATE, generatedFolders: ["CellOffsets/", "../../Saves"] }));
+    expect(manifest.mods[0]!.state.generatedFolders).toEqual(["CellOffsets"]);
+  });
+
   describe("and where a MOVED one sits in the archive", () => {
     const movedWith = (at: unknown): string =>
       withMod({

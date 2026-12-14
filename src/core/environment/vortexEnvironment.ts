@@ -145,6 +145,8 @@ export function gatherPreflightFacts(args: {
   ownedMasters?: { recorded: readonly string[] | undefined; titles?: Readonly<Record<string, string>> };
   /** The collection is already installed here (an update): keep MCM's player settings. */
   keepPlayerSettings?: boolean;
+  /** Folders the collection's mods write while the game runs (generatedFolderPrefixes). */
+  generatedFolders?: readonly string[];
 }): PreflightFacts {
   const { state, gameId } = args;
   const discovery = readDiscovery(state, gameId);
@@ -207,6 +209,7 @@ export function gatherPreflightFacts(args: {
     ...(userProfileDir.length > 0 ? { userProfileDir } : {}),
     ...(haveDocuments ? { documentsPath: documentsPath! } : {}),
     ...(args.keepPlayerSettings === true ? { keepPlayerSettings: true } : {}),
+    ...((args.generatedFolders?.length ?? 0) > 0 ? { generatedFolders: args.generatedFolders } : {}),
     ...(wineHost !== undefined ? { wineHost } : {}),
     ...(screen !== undefined ? { screen } : {}),
     ...(profilePrefsPath !== undefined ? { profilePrefsPath } : {}),

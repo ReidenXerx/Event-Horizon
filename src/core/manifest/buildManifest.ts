@@ -924,6 +924,7 @@ function buildModInstallState(
     ...(mod.mirrored === true ? { mirrored: true } : {}),
     ...((mod.volatileFiles?.length ?? 0) > 0 ? { volatileFiles: mod.volatileFiles } : {}),
     ...((mod.playerSettingsFiles?.length ?? 0) > 0 ? { playerSettingsFiles: mod.playerSettingsFiles } : {}),
+    ...((mod.generatedFolders?.length ?? 0) > 0 ? { generatedFolders: mod.generatedFolders } : {}),
     ...(mod.optional === true && mod.optionalFor === "handheld" ? { optionalFor: "handheld" as const } : {}),
     ...(mod.optional === true && mod.optionalDefault === "off" ? { optionalDefault: "off" as const } : {}),
     // Only for a mirrored mod: a claim about the payload means nothing for a

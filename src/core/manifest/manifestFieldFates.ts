@@ -71,6 +71,7 @@ export const MOD_INSTALL_STATE_FATES: {
   mirrorFromArchiveAt: { kind: "applied", by: "core/installer/runInstall.ts" },
   volatileFiles: { kind: "applied", by: "core/volatileFiles.ts" },
   playerSettingsFiles: { kind: "applied", by: "core/volatileFiles.ts" },
+  generatedFolders: { kind: "applied", by: "core/environment/gameFolderScan.ts" },
   optionalFor: { kind: "applied", by: "ui/pages/install/variantChoice.ts" },
   optionalDefault: { kind: "applied", by: "core/installer/variantGroups.ts" },
   variant: { kind: "applied", by: "core/installer/variantGroups.ts" },

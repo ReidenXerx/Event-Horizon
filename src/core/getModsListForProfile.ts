@@ -108,6 +108,8 @@ export type AuditorMod = {
   volatileFiles?: string[];
   /** Files the player changes in a game menu: shipped, never judged (collection config). */
   playerSettingsFiles?: string[];
+  /** Folders the mod writes while the game runs (collection config). */
+  generatedFolders?: string[];
   /** The curator's one-line note for an optional mod. */
   optionalNote?: string;
   /** One version of a mod offered in several (collection config `variant`). */

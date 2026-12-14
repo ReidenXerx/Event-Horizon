@@ -1227,6 +1227,7 @@ class InstallSession {
         externalDependencies: manifest.externalDependencies,
         ...(manifest.gameIni !== undefined ? { gameIni: manifest.gameIni } : {}),
         ownedMasters: { recorded: manifest.game.userOwnedMasters, titles: manifest.game.userOwnedMasterTitles },
+        generatedFolders: (await import("../../../core/volatileFiles")).generatedFolderPrefixes(manifest.mods),
       });
       const report = await runEnvironmentPreflight(facts, { scanFolder: false, context: "install-gate" });
       const blocked = blockingChecks(report.checks);
@@ -1326,6 +1327,7 @@ class InstallSession {
             )) !== undefined
               ? { keepPlayerSettings: true }
               : {}),
+            ...(facts.generatedFolders !== undefined ? { generatedFolders: facts.generatedFolders } : {}),
             ...(facts.localGameDir !== undefined ? { localGameDir: facts.localGameDir } : {}),
             declared: facts.declared,
             ...(facts.executable !== undefined ? { executable: facts.executable } : {}),

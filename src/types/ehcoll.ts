@@ -751,6 +751,14 @@ export type ModInstallState = {
    * never judged on the player's side. Since 0.2.66.
    */
   playerSettingsFiles?: string[];
+  /**
+   * Folders this mod WRITES while the game runs, relative to the mod's folder
+   * (`Data` for most mods): Faster Cell Lookup's `CellOffsets`. Curator's
+   * `externalMods[id].generatedFolders`. The clean-game scan leaves files under
+   * them in place instead of moving them aside on every update (rcro, Ivy Rev
+   * 42, 2026-12-14). An older Event Horizon ignores the key.
+   */
+  generatedFolders?: string[];
 };
 
 /**

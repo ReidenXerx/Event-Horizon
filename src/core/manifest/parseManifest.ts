@@ -78,6 +78,7 @@ import type {
 import { isFullyPinnedReference as isFullyPinnedModReference } from "../identity/compareKey";
 
 import { isSafeRelativePath, unsafePathReason } from "../safeRelativePath";
+import { generatedFolderKey } from "../volatileFiles";
 import { EXTENSION_VERSION } from "../../ui/version";
 import { compareEhVersions } from "./minEventHorizon";
 
@@ -1121,6 +1122,15 @@ function validateInstallState(
           playerSettingsFiles: (obj.playerSettingsFiles as unknown[]).filter(
             (p): p is string => typeof p === "string" && isSafeRelativePath(p),
           ),
+        }
+      : {}),
+    ...(Array.isArray(obj.generatedFolders) &&
+    obj.generatedFolders.some((p: unknown) => typeof p === "string" && isSafeRelativePath(generatedFolderKey(p)))
+      ? {
+          generatedFolders: (obj.generatedFolders as unknown[])
+            .filter((p): p is string => typeof p === "string")
+            .map(generatedFolderKey)
+            .filter((p) => p.length > 0 && isSafeRelativePath(p)),
         }
       : {}),
     ...(Array.isArray(obj.volatileFiles) &&

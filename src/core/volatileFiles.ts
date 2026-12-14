@@ -132,6 +132,34 @@ export function declaredKey(relPath: string): string {
   return relPath.replace(/\\/g, "/").replace(/^(\.\/|\/)+/, "").toLowerCase();
 }
 
+/** A declared generated folder as written: forward slashes, no leading "./" or "/", no trailing "/". Case kept. */
+export function generatedFolderKey(relPath: string): string {
+  return relPath.replace(/\\/g, "/").replace(/^(\.\/|\/)+/, "").replace(/\/+$/, "");
+}
+
+/**
+ * Where the mods' declared generated folders sit in the game folder, as
+ * lower-case prefixes ending in "/" (`data/celloffsets/`). A mod deploys into
+ * `Data` unless its type says otherwise; `dinput` deploys into the game root.
+ * Any other type's root is not known here, so its folders are left out: the
+ * scan then offers them for cleaning, as it did before the key existed.
+ */
+export function generatedFolderPrefixes(
+  mods: ReadonlyArray<{ state?: { modType?: string; generatedFolders?: string[] } }>,
+): string[] {
+  const out = new Set<string>();
+  for (const m of mods) {
+    const type = m.state?.modType;
+    const root = type === undefined || type === "" ? "data/" : type === "dinput" ? "" : undefined;
+    if (root === undefined) continue;
+    for (const f of m.state?.generatedFolders ?? []) {
+      const key = generatedFolderKey(f).toLowerCase();
+      if (key.length > 0) out.add(`${root}${key}/`);
+    }
+  }
+  return [...out];
+}
+
 /** One mod's declared list as compared, or undefined when it declares none. */
 export function declaredSet(paths: readonly string[] | undefined): DeclaredVolatile | undefined {
   if (paths === undefined || paths.length === 0) return undefined;

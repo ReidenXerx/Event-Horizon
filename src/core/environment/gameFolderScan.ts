@@ -163,8 +163,14 @@ export function classifyGameFolder(input: {
    * still gets them offered for cleaning.
    */
   keepPlayerSettings?: boolean;
+  /**
+   * Lower-case prefixes ending in "/", relative to the game root, of folders
+   * the collection's mods write while the game runs (generatedFolderPrefixes).
+   */
+  generatedFolders?: readonly string[];
 }): GameFolderReport {
   const { entries, vanilla, deployed, creations, declared, toolOwned } = input;
+  const generated = input.generatedFolders ?? [];
   const counts: Record<FileClass, number> = {
     deployed: 0,
     vanilla: 0,
@@ -197,6 +203,7 @@ export function classifyGameFolder(input: {
     else if (isCreation(lower, creations)) cls = "creation";
     else if (!lower.includes("/") && toolOwned?.has(lower) === true) cls = "tool";
     else if (!isOnLoadSurface(lower)) cls = "not-loaded";
+    else if (generated.some((p) => lower.startsWith(p))) cls = "volatile";
     else if (isPlayerSettingsFile(lower)) cls = input.keepPlayerSettings === true ? "volatile" : "unmanaged";
     else if (isVolatileFile(lower)) cls = "volatile";
     else cls = "unmanaged";
@@ -763,6 +770,8 @@ export async function scanGameFolder(args: {
   gameDir: string;
   /** See classifyGameFolder: an update of the installed collection keeps MCM's player settings. */
   keepPlayerSettings?: boolean;
+  /** See classifyGameFolder. */
+  generatedFolders?: readonly string[];
   localGameDir?: string;
   /** Lower-case paths, relative to the game root, of declared prerequisites. */
   declared: ReadonlySet<string>;
@@ -837,6 +846,7 @@ export async function scanGameFolder(args: {
     declared: args.declared,
     toolOwned: new Set(toolOwned.keys()),
     ...(args.keepPlayerSettings === true ? { keepPlayerSettings: true } : {}),
+    ...((args.generatedFolders?.length ?? 0) > 0 ? { generatedFolders: args.generatedFolders } : {}),
   });
   return {
     report,

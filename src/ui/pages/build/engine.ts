@@ -484,6 +484,7 @@ function declarationsFor(
     entry?.variant === undefined &&
     (entry?.volatileFiles?.length ?? 0) === 0 &&
     (entry?.playerSettingsFiles?.length ?? 0) === 0 &&
+    (entry?.generatedFolders?.length ?? 0) === 0 &&
     (entry?.iniTweaks?.length ?? 0) === 0
   ) {
     return mod;
@@ -552,6 +553,7 @@ function declarationsFor(
         }
       : {}),
     ...((entry.playerSettingsFiles?.length ?? 0) > 0 ? { playerSettingsFiles: entry.playerSettingsFiles } : {}),
+    ...((entry.generatedFolders?.length ?? 0) > 0 ? { generatedFolders: entry.generatedFolders } : {}),
     // Ticked on a player's install, never in the curator's Vortex (see collectionConfig iniTweaks).
     ...((entry.iniTweaks?.length ?? 0) > 0
       ? {

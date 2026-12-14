@@ -88,6 +88,8 @@ export type PreflightFacts = {
   documentsPath?: string;
   /** An update of the collection already installed: the folder scan keeps MCM's player settings. */
   keepPlayerSettings?: boolean;
+  /** Folders the collection's mods write while the game runs (generatedFolderPrefixes): the folder scan keeps them. */
+  generatedFolders?: readonly string[];
   /** Vortex's user folder (C:\users\<name> under Wine) — the settings paths above live inside it. */
   userProfileDir?: string;
   /** Under Wine: where the Linux side is, as Wine reports it. */
@@ -505,6 +507,7 @@ export async function runEnvironmentPreflight(
     report.folder = await scanGameFolder({
       gameDir,
       ...(facts.keepPlayerSettings === true ? { keepPlayerSettings: true } : {}),
+      ...((facts.generatedFolders?.length ?? 0) > 0 ? { generatedFolders: facts.generatedFolders } : {}),
       ...(settings.localGameDir !== undefined ? { localGameDir: settings.localGameDir } : {}),
       declared: facts.declared,
       ...(facts.executable !== undefined ? { executable: facts.executable } : {}),

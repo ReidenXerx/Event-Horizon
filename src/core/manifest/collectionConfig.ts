@@ -58,6 +58,7 @@ import { readPresentationConfig, type PresentationConfig } from "../presentation
 import { beginOp, ehLog } from "../logging/ehLog";
 import { isSafeRelativePath } from "../safeRelativePath";
 import { iniPatternProblem, type GameIniFilter } from "./gameIni";
+import { generatedFolderKey } from "../volatileFiles";
 import type { NexusCollectionLink } from "../nexus/collectionUpload";
 
 // ---------------------------------------------------------------------------
@@ -172,6 +173,12 @@ export type ExternalModConfigEntry = {
    * the player's own changes. Unlike volatileFiles, they DO ship.
    */
   playerSettingsFiles?: string[];
+  /**
+   * Folders this mod writes while the game runs, relative to its folder
+   * (Faster Cell Lookup: "CellOffsets"). Never in the mod's staging; a
+   * player's clean-game scan leaves them in place.
+   */
+  generatedFolders?: string[];
   /**
    * INI tweaks (file names in the mod's "INI Tweaks" folder) to tick on a
    * PLAYER's install, without ticking them in the curator's Vortex. Vortex
@@ -1284,6 +1291,22 @@ const EXTERNAL_MOD_FIELDS: {
         return;
       }
       out.push(p.replace(/\\/g, "/"));
+    });
+    return out;
+  },
+  generatedFolders: (raw, path, errors) => {
+    if (!Array.isArray(raw)) {
+      errors.push(`${path} must be a list of folder paths relative to the mod's folder.`);
+      return undefined;
+    }
+    const out: string[] = [];
+    raw.forEach((p, i) => {
+      const folder = typeof p === "string" ? generatedFolderKey(p) : "";
+      if (folder.length === 0 || !isSafeRelativePath(folder)) {
+        errors.push(`${path}[${i}] must be a folder inside the mod's folder, like "CellOffsets".`);
+        return;
+      }
+      out.push(folder);
     });
     return out;
   },

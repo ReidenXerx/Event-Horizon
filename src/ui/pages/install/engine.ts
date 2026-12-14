@@ -649,6 +649,7 @@ async function checkEnvironment(
       ownedMasters: { recorded: manifest.game.userOwnedMasters, titles: manifest.game.userOwnedMasterTitles },
       // An update of the collection already installed keeps MCM's player settings.
       keepPlayerSettings: (await readReceipt(getVortexUserDataPath(), manifest.package.id)) !== undefined,
+      generatedFolders: (await import("../../../core/volatileFiles")).generatedFolderPrefixes(manifest.mods),
     });
     return await runEnvironmentPreflight(facts, {
       scanFolder: true,
