@@ -754,6 +754,21 @@ describe("plugins.setEnabled / plugins.apply", () => {
     });
   });
 
+  it("does not expect the game's own masters in plugins.txt (Skyrim-collection undo, 2026-12-15)", async () => {
+    disk.entries = [
+      { name: "A.esp", enabled: true },
+      { name: "C.esl", enabled: true },
+    ];
+    const r = (await run("plugins.apply", {
+      order: [
+        { name: "Fallout4.esm", enabled: true },
+        { name: "A.esp", enabled: true },
+        { name: "C.esl", enabled: true },
+      ],
+    })) as any;
+    expect(r.pluginsTxt).toMatchObject({ read: true, missingActiveCount: 0 });
+  });
+
   it("rejects a malformed list before touching anything", async () => {
     await expect(run("plugins.apply", { order: [{ name: "A.esp" }] })).rejects.toMatchObject({ code: "bad-request" });
     expect(v.state.loadOrder["a.esp"]).toMatchObject({ enabled: true, loadOrder: 1 });

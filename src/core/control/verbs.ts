@@ -1654,8 +1654,16 @@ async function pluginsTxtOnDisk(
   orderOnly = false,
 ): Promise<Record<string, unknown>> {
   const store = readDiscovery(api.getState(), gameId).store;
+  /*
+   * The game loads its own masters and the Creations in its .ccc without
+   * plugins.txt, and Vortex (isNative) never writes them there. A restore
+   * point lists them, so undo expected all 80 in the file and reported
+   * "plugins-txt-not-written" after a good write (Skyrim-collection, SSE GOG,
+   * 2026-12-15).
+   */
+  const native = new Set(readPluginList(api.getState()).filter((p) => p.isNative).map((p) => toPluginId(p.name)));
   // orderOnly: `enabled` in wants means nothing, so no enabled expectation is waited for or reported.
-  const enabledWants = orderOnly ? [] : wants;
+  const enabledWants = orderOnly ? [] : wants.filter((w) => !native.has(toPluginId(w.name)));
   const expectActive = new Set(enabledWants.filter((w) => w.enabled).map((w) => toPluginId(w.name)));
   const expectOff = new Set(enabledWants.filter((w) => !w.enabled).map((w) => toPluginId(w.name)));
   let file = await readUserPluginsTxt(gameId, store);
