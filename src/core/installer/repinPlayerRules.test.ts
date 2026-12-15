@@ -114,6 +114,18 @@ describe("Re-apply honours the player's rule by moving the collection's plugin (
     expect(assessLoadOrder({ baseline: on(curator), current: on(current), playerRules: rules }).kind).toBe("matches");
   });
 
+  it("a rule the curator's order already keeps freezes nothing (tersival, Ivy 1.0.72, 2026-12-15)", () => {
+    // SensibleXC77Tweaks after KingGath: KingGath (his own) already loads above it,
+    // and LOOT has left B and C swapped further down.
+    const curatorList = ["A.esp", "Tweaks.esl", "B.esp", "C.esp", "D.esp"];
+    const current = ["KingGath.esm", "A.esp", "Tweaks.esl", "C.esp", "B.esp", "D.esp"];
+    const ruled = { "tweaks.esl": ["KingGath.esm"] };
+    expect([...ruleMovedPlugins(curatorList, current, ruled)]).toEqual([]);
+    expect(repinCuratorOrder(curatorList, current, ruled)).toEqual(["KingGath.esm", ...curatorList]);
+    const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));
+    expect(assessLoadOrder({ baseline: on(curatorList), current: on(current), playerRules: ruled }).kind).toBe("drifted");
+  });
+
   it("still calls real drift drift: B and C swapped stays drifted with the rule", () => {
     const current = ["A.esp", "C.esp", "B.esp", "Lux.esp", "HS.esp", "HSPatch.esp"];
     const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));

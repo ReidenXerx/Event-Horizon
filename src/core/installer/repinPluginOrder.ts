@@ -92,6 +92,15 @@ export type UserPluginMasters = Readonly<Record<string, readonly string[]>>;
  * the collection plugins that followed it down: those the curator put after
  * it that now load below the player's plugin it was ruled after (its patches,
  * carried by the re-pin and by LOOT alike). Lowercased names.
+ *
+ * Only a rule that MOVES something counts: one the curator's order would
+ * break, so that refilling the collection's slots puts the plugin above the
+ * player's plugin it is ruled after. A rule the curator's order already keeps
+ * moves nothing. Counting it anyway froze every collection plugin the curator
+ * placed after it (tersival, Ivy 1.0.72, 2026-12-15: "SensibleXC77Tweaks.esl
+ * after KingGathCreations_FEV.esm", already 8 slots apart, kept 1,086 of 1,137
+ * plugins where LOOT had sorted them, so Re-apply left 175 out of the curator's
+ * order and the card said "matches").
  */
 export function ruleMovedPlugins(
   baseline: readonly string[],
@@ -102,11 +111,17 @@ export function ruleMovedPlugins(
   const owned = new Set(baseline.map(key));
   const curatorAt = new Map(baseline.map((n, i) => [key(n), i] as const));
   const at = new Map(current.map((n, i) => [key(n), i] as const));
+  // Where the plain refill puts everything: the curator's order, no rules.
+  let refilledAt: Map<string, number> | undefined;
+  const refilled = (): Map<string, number> =>
+    (refilledAt ??= new Map(repinCuratorOrder(baseline, current).map((n, i) => [key(n), i] as const)));
   for (const [plugin, targets] of Object.entries(playerRules)) {
     const c = key(plugin);
     if (!owned.has(c) || !at.has(c)) continue;
     const theirs = targets.map(key).filter((t) => !owned.has(t) && at.has(t));
     if (theirs.length === 0) continue;
+    const slot = refilled().get(c) ?? -1;
+    if (!theirs.some((t) => (refilled().get(t) ?? -1) > slot)) continue;
     moved.add(c);
     const below = Math.max(...theirs.map((t) => at.get(t)!));
     for (const d of owned) {
