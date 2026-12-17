@@ -59,7 +59,10 @@ const capture = async (p: string): Promise<string> => {
   }
 };
 
-describe("readEhcoll reads the archive itself", () => {
+// Real file reads that finish in well under a second alone, but have run past
+// vitest's 5 s default under the full suite's load, failing releases
+// (0.2.150, 0.2.151, 0.2.152 twice). 30 s still catches a hang.
+describe("readEhcoll reads the archive itself", { timeout: 30_000 }, () => {
   it("gets manifest.json's real bytes as far as the parser", async () => {
     // The load-bearing one. This archive HAS a manifest.json whose content is
     // valid JSON but not a valid manifest, so a working chain fails at the

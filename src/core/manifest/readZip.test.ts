@@ -172,7 +172,10 @@ describe("reading entry payloads", () => {
   });
 });
 
-describe("extractZipEntryToFile", () => {
+// Real file reads that finish in well under a second alone, but have run past
+// vitest's 5 s default under the full suite's load, failing releases
+// (0.2.150, 0.2.151, 0.2.152 twice). 30 s still catches a hang.
+describe("extractZipEntryToFile", { timeout: 30_000 }, () => {
   it("writes the entry's real content, creating parent directories", async () => {
     const dest = path.join(dir, "out", "deep", "manifest.json");
     await extractZipEntryToFile(dotnet(), "manifest.json", dest);
