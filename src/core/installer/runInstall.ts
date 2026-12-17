@@ -329,7 +329,7 @@ import {
 import { storeInstalledPackage } from "./packageStore";
 import { repairDecisionFor } from "../resolver/resolveInstallPlan";
 import { downloadAccountCause } from "./checkNexusAccount";
-import { pluginsToActivateBeforeRepair } from "./repairPluginState";
+import { pluginsToActivateBeforeRepair, recoveredPluginCorrections, recoveredPluginNames } from "./repairPluginState";
 import { withoutFolderlessMods } from "../resolver/folderlessMods";
 // NOTE: there used to be a `pluginsTxt.ts` writer module here. It
 // was deleted along with the `writing-plugins-txt` driver phase
@@ -5639,8 +5639,60 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
            * After a Stop nothing more is written, as everywhere past the main
            * deploy, and the skipped steps are named in the result.
            */
+          /** Plugins set to the curator's on/off below, by lower-cased name. */
+          const retryPluginFlags = new Map<string, boolean>();
           if (!stopBeforeWriting("deploying the retried mods")) {
             await deployAndWait(api, activeProfileId);
+
+            /**
+             * ─── THE CURATOR'S ON/OFF FOR THE RECOVERED MODS' PLUGINS ───────
+             * 7b0 set every other collection plugin to the curator's state;
+             * these mods arrived after it, and Vortex leaves a mod with several
+             * plugins unticked (Ivy Rev 42: 34 IvyWorld previs plugins off).
+             * Vortex lists a deployed plugin a moment after the deploy, so wait
+             * (bounded) until the ones the curator's copies hold are listed.
+             */
+            try {
+              const { readPluginList } = await import("../curator/pluginPool");
+              const recoveredVortexIds = new Set(recoveredIds.values());
+              const expected = recoveredPluginNames(recoveredManifestMods).filter((n) =>
+                plan.manifest.plugins.order.some((p) => p.name.toLowerCase() === n),
+              );
+              const listedNames = (): Set<string> =>
+                new Set(readPluginList(api.getState()).map((p) => p.name.toLowerCase()));
+              const waitUntil = Date.now() + 15_000;
+              while (
+                expected.some((n) => !listedNames().has(n)) &&
+                Date.now() < waitUntil &&
+                ctx.abortSignal?.aborted !== true
+              ) {
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              const corrections = recoveredPluginCorrections(
+                plan.manifest,
+                recoveredManifestMods,
+                recoveredVortexIds,
+                readPluginList(api.getState()),
+              );
+              for (const c of corrections) {
+                dispatchRaw(api, ACTION_SET_PLUGIN_ENABLED, { pluginName: c.name, enabled: c.enabled });
+                retryPluginFlags.set(c.name.toLowerCase(), c.enabled);
+              }
+              const listed = listedNames();
+              ehLog("info", "install.retry.plugins-state", {
+                corrected: corrections.length,
+                switchedOn: corrections.filter((c) => c.enabled).length,
+                switchedOff: corrections.filter((c) => !c.enabled).length,
+                names: corrections.slice(0, 50).map((c) => c.name),
+                notListed: expected.filter((n) => !listed.has(n)).slice(0, 50),
+                why: "recovered after 7b0 set the collection's plugin state, so it is set here for them",
+              });
+            } catch (err) {
+              ehLog("warn", "install.retry.plugins-state-failed", {
+                error: err instanceof Error ? err.message : String(err),
+                consequence: "a recovered mod's plugins may be off; the Doctor counts them as curator plugins off; tick them on in the Plugins tab",
+              });
+            }
           }
 
           ehLog("info", "install.retry.finished-mods", {
@@ -5695,7 +5747,12 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
                 collectionId: plan.manifest.package.id,
                 order: mergedAfter.map((name) => ({
                   name,
-                  enabled: enabledAfter.get(name.toLowerCase()) ?? true,
+                  // The flag just set above wins: plugins.txt may not have
+                  // been rewritten yet, and its stale "off" would undo it.
+                  enabled:
+                    retryPluginFlags.get(name.toLowerCase()) ??
+                    enabledAfter.get(name.toLowerCase()) ??
+                    true,
                 })),
                 skipSort: true,
                 ...(ctx.abortSignal !== undefined

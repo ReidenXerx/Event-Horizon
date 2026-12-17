@@ -157,10 +157,26 @@ describe("what the retry pass does with the mods it recovers", () => {
     expect(scope).toContain("skipSort: true");
     // The plugin's REAL flag, never a fabricated `true` — asserting `true`
     // switches a curator-disabled plugin back on and writes it to disk.
-    expect(scope).toContain("enabledAfter.get(name.toLowerCase()) ?? true");
+    expect(scope).toContain("enabledAfter.get(name.toLowerCase()) ??");
+    // Except where the curator's flag was just set for a recovered mod's
+    // plugin: plugins.txt may still hold the stale "off".
+    expect(scope).toContain("retryPluginFlags.get(name.toLowerCase()) ??");
     // And re-measured from disk, because a number nobody re-checked after a
     // write is not a measurement.
     expect(scope).toContain('"plugins.order-drift.after-retry"');
+  });
+
+  it("sets the curator's plugin on/off for the recovered mods after their deploy (Ivy Rev 42)", () => {
+    /**
+     * 7b0 set every other plugin's state before the retry ran; without this
+     * step a recovered mod with several plugins kept Vortex's "off" for all
+     * of them (34 IvyWorld previs plugins).
+     */
+    const deploy = afterFinish("await deployAndWait(api, activeProfileId);");
+    const fix = afterFinish("recoveredPluginCorrections(");
+    expect(fix).toBeGreaterThan(deploy);
+    expect(fix).toBeLessThan(afterFinish("repinCuratorOrder("));
+    expect(source.slice(fix, fix + 900)).toContain("ACTION_SET_PLUGIN_ENABLED");
   });
 
   it("honours a Stop that lands mid-retry", () => {
