@@ -329,7 +329,12 @@ dependencies = [
 name = "eh-loadorder"
 version = "0.1.0"
 dependencies = [
+ "eh-identity",
  "eh-plugin",
+ "ehcoll",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -359,6 +364,9 @@ dependencies = [
 [[package]]
 name = "eh-plugin"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "eh-progress"

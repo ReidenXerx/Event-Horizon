@@ -131,13 +131,17 @@ pub struct InstanceConfig {
     /// folder on the game's disk when the game is on another drive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staging_dir: Option<PathBuf>,
+    /// The Wine prefix the game runs in (the folder holding `drive_c`), when
+    /// it is not Steam's own — Steam's is found from the game folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<PackageRef>,
 }
 
 impl InstanceConfig {
     pub fn new(id: InstanceId, game: SupportedGameId, game_dir: PathBuf) -> Self {
-        Self { format: INSTANCE_FORMAT, id, game, game_dir, staging_dir: None, package: None }
+        Self { format: INSTANCE_FORMAT, id, game, game_dir, staging_dir: None, prefix: None, package: None }
     }
 }
 
@@ -261,6 +265,15 @@ impl Instance {
             }
         }
         Err(LibraryError::io(&file, io::Error::other("could not take the lock")))
+    }
+
+    /// Set (or, with `None`, clear) the Wine prefix the game runs in.
+    pub fn set_prefix(&mut self, prefix: Option<PathBuf>) -> Result<(), LibraryError> {
+        let mut next = self.config.clone();
+        next.prefix = prefix.map(|p| fs::canonicalize(&p).unwrap_or(p));
+        write_config(&self.dir, &next)?;
+        self.config = next;
+        Ok(())
     }
 
     /// Record which collection this instance installs.

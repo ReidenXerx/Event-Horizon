@@ -25,6 +25,25 @@
 //! a recorded order works fully without a sorter; only integrating plugins the
 //! collection has never heard of needs one.
 //!
-//! STATUS: skeleton. No behaviour yet.
+//! STATUS: stages 1–3 of 4 — where the game's per-user files are, the
+//! load-order plan and checks, and writing `plugins.txt` (the user's own put
+//! back on demand). Wiring into deploy/purge/verify is next.
 
 #![forbid(unsafe_code)]
+
+pub mod check;
+pub mod cp1252;
+pub mod locate;
+pub mod write;
+
+pub use check::{check, is_user_owned, parse_plugins_txt, rules, Available, Check, Finding, GameRules, Input, Line, Origin};
+
+pub use locate::{
+    app_data_folder, detect_store, locate, my_games_folder, plugins_txt_format, steam_prefix, GamePaths, LocateError,
+    PluginsTxtFormat, Store,
+};
+
+pub use write::{
+    has_written, render, restore_plugins_txt, write_plugins_txt, RenderError, Rendered, RestoreAction, Restored, WriteError,
+    Written,
+};

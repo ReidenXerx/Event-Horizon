@@ -106,3 +106,39 @@ fn a_second_modpack_needs_its_own_instance() {
     assert!(matches!(err, EngineError::WrongPackage { .. }), "{err}");
     assert!(err.to_string().contains("Another Pack"), "{err}");
 }
+
+#[test]
+fn steams_prefix_is_found_by_itself_and_any_other_is_set_by_hand() {
+    let w = world();
+    // A Steam library: the game, its manifest, and Proton's prefix.
+    let steamapps = w.dir.path().join("Steam/steamapps");
+    let game = steamapps.join("common/Fallout 4");
+    fs::create_dir_all(&game).unwrap();
+    fs::write(steamapps.join("appmanifest_377160.acf"), "\"AppState\"\n{\n\t\"installdir\"\t\t\"Fallout 4\"\n}\n").unwrap();
+    let steam_pfx = steamapps.join("compatdata/377160/pfx");
+    fs::create_dir_all(steam_pfx.join("drive_c/users/steamuser/AppData/Local/Fallout4")).unwrap();
+    let mut inst = create_instance(&w.lib, InstanceConfig::new(id("fo4"), SupportedGameId::Fallout4, game)).unwrap();
+    let p = eh_engine::game_paths(&inst).unwrap();
+    assert_eq!(p.plugins_txt, steam_pfx.join("drive_c/users/steamuser/AppData/Local/Fallout4/plugins.txt"));
+
+    // Set by hand (Heroic, Lutris…), kept in the instance, and preferred.
+    let heroic = w.dir.path().join("Heroic/Prefixes/Fallout 4");
+    fs::create_dir_all(heroic.join("drive_c/users/steamuser")).unwrap();
+    eh_engine::set_prefix(&mut inst, &heroic).unwrap();
+    let again = w.lib.instance(&id("fo4")).unwrap();
+    assert_eq!(eh_engine::game_paths(&again).unwrap().prefix, fs::canonicalize(&heroic).unwrap());
+
+    // A folder that is not a prefix is refused, and the old one kept.
+    assert!(matches!(eh_engine::set_prefix(&mut inst, w.dir.path()), Err(EngineError::Locate(_))));
+    assert_eq!(w.lib.instance(&id("fo4")).unwrap().config().prefix, Some(fs::canonicalize(&heroic).unwrap()));
+}
+
+#[test]
+fn an_instance_file_from_before_prefixes_existed_still_reads() {
+    let w = world();
+    let inst =
+        create_instance(&w.lib, InstanceConfig::new(id("old"), SupportedGameId::Fallout4, game_dir(&w, "Fallout 4"))).unwrap();
+    let text = fs::read_to_string(inst.dir().join("instance.json")).unwrap();
+    assert!(!text.contains("prefix"), "absent, not null");
+    assert_eq!(w.lib.instance(&id("old")).unwrap().config().prefix, None);
+}

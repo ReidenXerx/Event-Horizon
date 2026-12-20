@@ -259,6 +259,173 @@ pub fn forget_for_restage(instance: &eh_library::Instance, mods: &[String]) -> R
     Ok(mods.len())
 }
 
+/// The load-order types, re-exported for shells.
+pub mod loadorder {
+    pub use eh_loadorder::*;
+}
+
+/// Where the instance's game keeps its per-user files: the prefix set on
+/// the instance, else the one Steam made for the game folder.
+pub fn game_paths(instance: &eh_library::Instance) -> Result<eh_loadorder::GamePaths, EngineError> {
+    let c = instance.config();
+    let prefix = c
+        .prefix
+        .clone()
+        .or_else(|| eh_loadorder::steam_prefix(&c.game_dir))
+        .ok_or(EngineError::Locate(eh_loadorder::LocateError::NoPrefix))?;
+    eh_loadorder::locate(c.game, &c.game_dir, &prefix).map_err(EngineError::Locate)
+}
+
+/// Set the instance's Wine prefix, refusing a folder that is not one.
+pub fn set_prefix(instance: &mut eh_library::Instance, prefix: &Path) -> Result<eh_loadorder::GamePaths, EngineError> {
+    let paths = eh_loadorder::locate(instance.config().game, &instance.config().game_dir, prefix).map_err(EngineError::Locate)?;
+    instance.set_prefix(Some(prefix.to_path_buf())).map_err(EngineError::Library)?;
+    Ok(paths)
+}
+
+/// What `eh loadorder --dry-run` found.
+#[derive(Debug, Clone)]
+pub struct LoadOrderReport {
+    pub game: ehcoll::SupportedGameId,
+    pub collection: String,
+    pub check: eh_loadorder::Check,
+    /// Where `plugins.txt` is — `None` when the prefix is not known yet.
+    pub plugins_txt: Option<std::path::PathBuf>,
+    /// Why the prefix is not known, when it is not: the user's own plugins'
+    /// state then cannot be read, and they are counted as off.
+    pub prefix_problem: Option<String>,
+}
+
+fn is_plugin_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.ends_with(".esp") || lower.ends_with(".esm") || lower.ends_with(".esl")
+}
+
+/// Check the curator's load order against what will be in `Data/` after
+/// deploying. Reads only — plugin headers come from staging for the
+/// collection's plugins, so this works before anything is deployed.
+pub fn loadorder_check(instance: &eh_library::Instance) -> Result<LoadOrderReport, EngineError> {
+    let (manifest, _) = instance_manifest(instance)?;
+    let preview = deploy_preview(instance)?;
+    let game_dir = &instance.config().game_dir;
+    let staging_of = |k: &str| instance.staging_dir_for(k);
+    let nobody = std::collections::BTreeSet::new();
+    let located = eh_deploy::locate(
+        &preview.plan,
+        &eh_deploy::Layout {
+            game: preview.game,
+            game_dir,
+            staging_root: &instance.staging_root(),
+            staging_of: &staging_of,
+            ours: &nobody,
+        },
+    );
+    let ignore_case = |dir: &Path, name: &str| {
+        std::fs::read_dir(dir)
+            .ok()
+            .and_then(|it| it.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name)))
+            .map(|e| e.path())
+    };
+    let data_dir = ignore_case(game_dir, "Data").unwrap_or_else(|| game_dir.join("Data"));
+
+    // The collection's plugins: what it deploys to the top of Data/.
+    let mut available: Vec<eh_loadorder::Available> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for p in &located.placed {
+        let Some(name) = p.dest.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        let in_data = p.dest.parent().is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(&data_dir.to_string_lossy()));
+        if in_data && is_plugin_name(&name) && seen.insert(name.to_lowercase()) {
+            available.push(eh_loadorder::Available { name, path: p.source.clone(), from_collection: true });
+        }
+    }
+    // Everything else there: the game's, Creation Club, the user's — but not
+    // files an earlier deployment left that this plan drops (redeploy
+    // removes those).
+    let record = eh_deploy::Store::new(instance.dir()).load().map_err(EngineError::Apply)?;
+    let ours = eh_deploy::ours(&record, game_dir);
+    for e in std::fs::read_dir(&data_dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if e.path().is_file() && is_plugin_name(&name) && !ours.contains(&e.path()) && seen.insert(name.to_lowercase()) {
+            available.push(eh_loadorder::Available { name, path: e.path(), from_collection: false });
+        }
+    }
+
+    let rules = eh_loadorder::rules(preview.game);
+    let ccc: Vec<String> = rules
+        .ccc_file
+        .and_then(|f| ignore_case(game_dir, f))
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|b| eh_loadorder::parse_plugins_txt(&b, eh_loadorder::PluginsTxtFormat::Original).into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
+    let (plugins_txt, prefix_problem) = match game_paths(instance) {
+        Ok(p) => (Some(p.plugins_txt), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let current = plugins_txt
+        .as_ref()
+        .and_then(|p| std::fs::read(p).ok())
+        .map(|b| eh_loadorder::parse_plugins_txt(&b, eh_loadorder::plugins_txt_format(preview.game)))
+        .unwrap_or_default();
+    let check = eh_loadorder::check(
+        &eh_loadorder::Input {
+            game: preview.game,
+            order: &manifest.plugins.order,
+            light_flag_bit: manifest.plugins.light_flag_bit,
+            available: &available,
+            ccc: &ccc,
+            current: &current,
+        },
+        &|p: &Path| eh_plugin::read_header(p),
+    );
+    Ok(LoadOrderReport { game: preview.game, collection: preview.collection, check, plugins_txt, prefix_problem })
+}
+
+/// What `eh loadorder --yes` wrote.
+#[derive(Debug, Clone)]
+pub struct LoadOrderWritten {
+    pub report: LoadOrderReport,
+    pub written: eh_loadorder::Written,
+    /// Names outside ASCII — the game reads them through the prefix's code page.
+    pub non_ascii: Vec<String>,
+}
+
+/// Where an instance keeps the `plugins.txt` it replaced.
+fn loadorder_dir(instance: &eh_library::Instance) -> std::path::PathBuf {
+    instance.dir().join("loadorder")
+}
+
+/// Write the checked load order to the game's `plugins.txt`, keeping the
+/// file that was there to put back later. Refuses while anything in the
+/// check blocks, and before anything is deployed.
+pub fn loadorder_write(instance: &eh_library::Instance) -> Result<LoadOrderWritten, EngineError> {
+    let _lock = instance.lock().map_err(EngineError::Library)?;
+    write_load_order(instance)
+}
+
+/// [`loadorder_write`] for a caller that holds the instance lock.
+fn write_load_order(instance: &eh_library::Instance) -> Result<LoadOrderWritten, EngineError> {
+    if !eh_deploy::Store::new(instance.dir()).has_deployment() {
+        return Err(EngineError::NotDeployed);
+    }
+    let paths = game_paths(instance)?;
+    let report = loadorder_check(instance)?;
+    if report.check.blocks() {
+        let n = report.check.findings.iter().filter(|f| f.blocks()).count() + usize::from(report.check.over_limit());
+        return Err(EngineError::LoadOrderBlocked(n));
+    }
+    let rendered = eh_loadorder::render(report.game, &report.check.lines).map_err(EngineError::Render)?;
+    let written = eh_loadorder::write_plugins_txt(&paths.plugins_txt, &rendered.bytes, &loadorder_dir(instance))
+        .map_err(EngineError::LoadOrderWrite)?;
+    Ok(LoadOrderWritten { report, written, non_ascii: rendered.non_ascii })
+}
+
+/// Put back the `plugins.txt` this instance replaced. `None` when it never
+/// wrote one.
+pub fn loadorder_restore(instance: &eh_library::Instance) -> Result<Option<eh_loadorder::Restored>, EngineError> {
+    let _lock = instance.lock().map_err(EngineError::Library)?;
+    eh_loadorder::restore_plugins_txt(&loadorder_dir(instance)).map_err(EngineError::LoadOrderWrite)
+}
+
 /// The manifest types, re-exported so a shell needs only the engine.
 pub mod manifest {
     pub use ehcoll::*;
@@ -657,6 +824,7 @@ pub enum EngineError {
     Plan(eh_deploy::PlanError),
     Apply(eh_deploy::ApplyError),
     Purge(eh_deploy::PurgeError),
+    Locate(eh_loadorder::LocateError),
     /// Mods the plan deploys are not staged yet.
     NotStaged(usize),
     Link(eh_nexus::LinkError),
@@ -686,6 +854,12 @@ pub enum EngineError {
         manifest_game: ehcoll::SupportedGameId,
     },
     WrongPackage { instance: eh_library::InstanceId, installs: String, offered: String },
+    /// Nothing is deployed, so there is no load order to write yet.
+    NotDeployed,
+    /// The load-order check found this many problems that block.
+    LoadOrderBlocked(usize),
+    Render(eh_loadorder::RenderError),
+    LoadOrderWrite(eh_loadorder::WriteError),
 }
 
 impl std::fmt::Display for EngineError {
@@ -705,6 +879,7 @@ impl std::fmt::Display for EngineError {
             Self::Plan(e) => write!(f, "{e}"),
             Self::Apply(e) => write!(f, "{e}"),
             Self::Purge(e) => write!(f, "{e}"),
+            Self::Locate(e) => write!(f, "{e}"),
             Self::NotStaged(n) => write!(f, "{n} mods are not staged yet; run `eh install` first. Nothing was changed."),
             Self::Link(e) => write!(f, "{e}"),
             Self::NoPackageYet(i) => write!(
@@ -769,6 +944,14 @@ impl std::fmt::Display for EngineError {
                 instance_game.as_str(),
                 manifest_game.as_str()
             ),
+            Self::NotDeployed => write!(f, "nothing is deployed yet; run `eh deploy --yes` first. Nothing was written."),
+            Self::LoadOrderBlocked(n) => write!(
+                f,
+                "the load order has {n} problem(s) that would break the game; `eh loadorder --dry-run` lists them. \
+                 Nothing was written."
+            ),
+            Self::Render(e) => write!(f, "{e}. Nothing was written."),
+            Self::LoadOrderWrite(e) => write!(f, "{e}"),
             Self::WrongPackage { instance, installs, offered } => write!(
                 f,
                 "instance {instance} installs {installs:?}; {offered:?} is a different collection \
