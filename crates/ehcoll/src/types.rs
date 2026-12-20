@@ -285,6 +285,22 @@ pub struct ModInstallSpec {
     /// Replay has to hand back both halves of `IChoiceType`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installer_choices_type: Option<String>,
+    /// The build PROVED an empty answer set: it replayed the installer with
+    /// no choices and matched the curator's staging (NS-8). Only ever
+    /// written next to an empty `fomodSelections`, where the ambiguity
+    /// lives. Without it, an empty list may mean anything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty_selection_verified: Option<bool>,
+    /// Plugin filenames the installer's script names, declared by the build
+    /// so they can install in a later epoch (the script itself could not be
+    /// replayed). Empty by default; written only when there is something to
+    /// say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reads_plugin_state: Option<Vec<String>>,
+    /// The archive could not be read, so [`Self::reads_plugin_state`]'s
+    /// absence means "unknown", never "asks nothing".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installer_unexamined: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -427,6 +443,11 @@ pub struct ModUiAttributes {
     pub category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The curator's note, marked `@users` for players to read. A private
+    /// note never leaves the curator's machine — the TS side strips it at
+    /// build time, so a present value is already safe to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub curator_note: Option<String>,
 }
 
 // ── Rules ──────────────────────────────────────────────────────────────────

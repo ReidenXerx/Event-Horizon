@@ -6,11 +6,13 @@
 //! more and is **GPL-3**, so it cannot live in this workspace (`deny.toml`);
 //! pinning a recorded order needs the header and nothing else.
 //!
-//! ─── A PORT OF `pluginMasters.ts` / `pluginFlags.ts` ────────────────────
+//! ─── A PORT OF `pluginMasters.ts` / `pluginFlags.ts` ────────────────
 //! Same format, same refusals. A plugin opens with a TES4 record: 4-byte
 //! type, 4-byte data size, flags at offset 8, a 24-byte record header, then
 //! subrecords — 4-byte type, 2-byte length, data. Masters are `MAST`
-//! subrecords, NUL-terminated, Latin-1 (what the engine writes).
+//! subrecords, NUL-terminated, in the system code page (Windows-1252 on
+//! every Western install — same table `plugins.txt` needs, so it lives
+//! here as [`cp1252`]).
 //!
 //! ─── "NEEDS NOTHING" IS THE ANSWER IT MUST NEVER GIVE BY MISTAKE ────────
 //! A size field too small stops the walk early; a subrecord running past the
@@ -22,6 +24,8 @@
 //! Starfield). This crate returns the raw flags; the caller decides.
 
 #![forbid(unsafe_code)]
+
+pub mod cp1252;
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -77,7 +81,9 @@ pub fn read_header(path: &Path) -> Result<Header, HeaderError> {
     let mut head = [0u8; RECORD_HEADER_BYTES];
     let got = read_full(&mut f, &mut head).map_err(|e| HeaderError::Unreadable(e.to_string()))?;
     if got < 12 {
-        return Err(HeaderError::NotAPlugin("too short to hold a TES4 header".into()));
+        return Err(HeaderError::NotAPlugin(
+            "too short to hold a TES4 header".into(),
+        ));
     }
     if &head[0..4] != b"TES4" {
         return Err(HeaderError::NotAPlugin("no TES4 header".into()));
@@ -85,17 +91,26 @@ pub fn read_header(path: &Path) -> Result<Header, HeaderError> {
     let data_size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
     let flags = u32::from_le_bytes([head[8], head[9], head[10], head[11]]);
     if data_size > MAX_HEADER_BYTES {
-        return Err(HeaderError::NotAPlugin(format!("TES4 header claims {data_size} bytes, which is not a real header")));
+        return Err(HeaderError::NotAPlugin(format!(
+            "TES4 header claims {data_size} bytes, which is not a real header"
+        )));
     }
     if got < RECORD_HEADER_BYTES {
-        return Err(HeaderError::NotAPlugin("the TES4 header is truncated".into()));
+        return Err(HeaderError::NotAPlugin(
+            "the TES4 header is truncated".into(),
+        ));
     }
     let mut data = vec![0u8; data_size as usize];
     let read = read_full(&mut f, &mut data).map_err(|e| HeaderError::Unreadable(e.to_string()))?;
     if read < data.len() {
-        return Err(HeaderError::NotAPlugin("the TES4 header is truncated".into()));
+        return Err(HeaderError::NotAPlugin(
+            "the TES4 header is truncated".into(),
+        ));
     }
-    Ok(Header { flags, masters: masters_of(&data)? })
+    Ok(Header {
+        flags,
+        masters: masters_of(&data)?,
+    })
 }
 
 fn masters_of(data: &[u8]) -> Result<Vec<String>, HeaderError> {
@@ -120,8 +135,11 @@ fn masters_of(data: &[u8]) -> Result<Vec<String>, HeaderError> {
         if kind == b"MAST" {
             let raw = &data[start..end];
             let raw = raw.iter().position(|b| *b == 0).map_or(raw, |n| &raw[..n]);
-            // Latin-1: every byte is the code point of the same value.
-            let name: String = raw.iter().map(|b| *b as char).collect::<String>().trim().to_owned();
+            // Windows-1252, the system code page — identical to Latin-1
+            // except 0x80..=0x9F, where a byte written as `’`/`€` must not
+            // come back as a C1 control (see the cp1252 doc; the same
+            // argument plugins.txt's reader makes for the same reason).
+            let name = cp1252::decode(raw).trim().to_owned();
             if !name.is_empty() {
                 masters.push(name);
             }
@@ -188,7 +206,10 @@ mod tests {
 
     #[test]
     fn masters_and_flags_are_read_in_declared_order() {
-        let (_d, p) = write(&synthetic_plugin(0x201, &["Skyrim.esm", "Update.esm", "SkyUI_SE.esp"]));
+        let (_d, p) = write(&synthetic_plugin(
+            0x201,
+            &["Skyrim.esm", "Update.esm", "SkyUI_SE.esp"],
+        ));
         let h = read_header(&p).unwrap();
         assert_eq!(h.flags, 0x201);
         assert_eq!(h.masters, ["Skyrim.esm", "Update.esm", "SkyUI_SE.esp"]);
@@ -212,19 +233,34 @@ mod tests {
     }
 
     #[test]
+    fn a_windows_1252_master_name_keeps_its_marks() {
+        // 0x92 is `’` in Windows-1252 (and a C1 control in Latin-1): the
+        // byte xEdit writes for an apostrophe in a mod name.
+        let mut bytes = synthetic_plugin(0, &["Modes"]);
+        let at = bytes.windows(3).position(|w| w == b"Mod").unwrap() + 3;
+        bytes[at] = 0x92;
+        let (_d, p) = write(&bytes);
+        assert_eq!(read_header(&p).unwrap().masters, ["Mod\u{2019}s"]);
+    }
+
+    #[test]
     fn a_header_that_cannot_be_trusted_is_never_read_as_needing_nothing() {
         // dataSize too small: the walk would stop before HEDR.
         let mut small = synthetic_plugin(0, &["Skyrim.esm"]);
         small[4..8].copy_from_slice(&0u32.to_le_bytes());
         let (_d, p) = write(&small);
-        assert!(matches!(read_header(&p), Err(HeaderError::NotAPlugin(why)) if why.contains("HEDR")));
+        assert!(
+            matches!(read_header(&p), Err(HeaderError::NotAPlugin(why)) if why.contains("HEDR"))
+        );
 
         // A MAST whose length runs past the header.
         let mut over = synthetic_plugin(0, &["Skyrim.esm", "Update.esm"]);
         let mast = over.windows(4).rposition(|w| w == b"MAST").unwrap();
         over[mast + 4..mast + 6].copy_from_slice(&5000u16.to_le_bytes());
         let (_d2, p2) = write(&over);
-        assert!(matches!(read_header(&p2), Err(HeaderError::NotAPlugin(why)) if why.contains("runs past")));
+        assert!(
+            matches!(read_header(&p2), Err(HeaderError::NotAPlugin(why)) if why.contains("runs past"))
+        );
     }
 
     #[test]
@@ -234,7 +270,12 @@ mod tests {
         let mut huge = synthetic_plugin(0, &[]);
         huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
         let (_d2, p2) = write(&huge);
-        assert!(matches!(read_header(&p2), Err(HeaderError::NotAPlugin(why)) if why.contains("not a real header")));
-        assert_eq!(read_header(Path::new("/nonexistent/x.esp")), Err(HeaderError::NotFound));
+        assert!(
+            matches!(read_header(&p2), Err(HeaderError::NotAPlugin(why)) if why.contains("not a real header"))
+        );
+        assert_eq!(
+            read_header(Path::new("/nonexistent/x.esp")),
+            Err(HeaderError::NotFound)
+        );
     }
 }

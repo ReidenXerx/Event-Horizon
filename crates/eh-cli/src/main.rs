@@ -86,15 +86,19 @@ fn usage() {
            feed <folder>             take every file in a folder that a mod is waiting for\n\
                                      (<mod> is a name, part of one, a compare key, or a number\n\
                                       from `eh missing`; add --instance <name> with several)\n\
-           deploy --dry-run [--conflicts]\n\
-                                     show what deploying would put where, and who wins each conflict\n\
-           deploy --yes              hardlink the collection into the game folder (files already\n\
-                                     there are backed up first; files a new revision dropped are\n\
-                                     taken out again)\n\
-           purge --yes               take the whole deployment out and put every backup back\n\
-           loadorder --dry-run [--all]\n\
-                                     check the curator's plugin order against what will be in Data/\n\
-           loadorder --yes           write that order to the game's plugins.txt (yours is kept)\n\
+           deploy --dry-run [--conflicts]
+                                     show what deploying would put where and who wins each conflict,
+                                     plus the plugin order it would write to plugins.txt
+           deploy --yes              hardlink the collection into the game folder (files already
+                                     there are backed up first; files a new revision dropped are
+                                     taken out again), then write the curator's plugin order to
+                                     plugins.txt when the collection pins one and it is clear
+           purge --yes               take the whole deployment out, put every backup back and put
+                                     your own plugins.txt back
+           loadorder --dry-run [--all]
+                                     check the curator's plugin order against what will be in Data/
+           loadorder --yes           write that order to the game's plugins.txt again — deploy writes
+                                     it too; this is the repair after a sort moved it (yours is kept)
            loadorder --restore --yes put your own plugins.txt back\n\
            stage <instance> <manifest.json> <compareKey> <archive> [--source <dir>]...\n\
                                      rebuild one mod's staging from its archive, by content\n\
@@ -135,7 +139,11 @@ fn main() -> ExitCode {
                     eprintln!("eh nexus fetch: modId and fileId are numbers");
                     return ExitCode::from(2);
                 };
-                let file = eh_engine::nexus::NexusFile { game_domain: game.clone(), mod_id, file_id };
+                let file = eh_engine::nexus::NexusFile {
+                    game_domain: game.clone(),
+                    mod_id,
+                    file_id,
+                };
                 nexus_fetch(&file, sha, Path::new(dest))
             }
             _ => {
@@ -158,30 +166,39 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
-        Some("instance") => match args.next().as_deref() {
-            Some("create") => {
-                let rest: Vec<String> = args.collect();
-                let (positional, prefix) = split_flag(&rest, "--prefix");
-                let [name, game, game_dir] = positional.as_slice() else {
-                    eprintln!("eh instance create <name> <game> <game-dir> [--prefix <wine prefix>]");
-                    return ExitCode::from(2);
-                };
-                instance_create(name, game, Path::new(game_dir), prefix.as_deref().map(Path::new))
-            }
-            Some("list") => instance_list(),
-            Some("set-prefix") => match (args.next(), args.next()) {
-                (Some(name), Some(prefix)) => instance_set_prefix(&name, Path::new(&prefix)),
+        Some("instance") => {
+            match args.next().as_deref() {
+                Some("create") => {
+                    let rest: Vec<String> = args.collect();
+                    let (positional, prefix) = split_flag(&rest, "--prefix");
+                    let [name, game, game_dir] = positional.as_slice() else {
+                        eprintln!(
+                            "eh instance create <name> <game> <game-dir> [--prefix <wine prefix>]"
+                        );
+                        return ExitCode::from(2);
+                    };
+                    instance_create(
+                        name,
+                        game,
+                        Path::new(game_dir),
+                        prefix.as_deref().map(Path::new),
+                    )
+                }
+                Some("list") => instance_list(),
+                Some("set-prefix") => match (args.next(), args.next()) {
+                    (Some(name), Some(prefix)) => instance_set_prefix(&name, Path::new(&prefix)),
+                    _ => {
+                        eprintln!("eh instance set-prefix <name> <wine prefix (the folder holding drive_c)>");
+                        ExitCode::from(2)
+                    }
+                },
+                Some("show") => instance_show(args.next().as_deref()),
                 _ => {
-                    eprintln!("eh instance set-prefix <name> <wine prefix (the folder holding drive_c)>");
+                    eprintln!("eh instance <create | list | show | set-prefix>");
                     ExitCode::from(2)
                 }
-            },
-            Some("show") => instance_show(args.next().as_deref()),
-            _ => {
-                eprintln!("eh instance <create | list | show | set-prefix>");
-                ExitCode::from(2)
             }
-        },
+        }
         Some("install") => match (args.next(), args.next()) {
             (Some(instance), what) => install(&instance, what.as_deref()),
             _ => {
@@ -254,8 +271,12 @@ fn main() -> ExitCode {
         Some("feed") => {
             let rest: Vec<String> = args.collect();
             match split_instance(&rest) {
-                (q, instance) if q.len() == 1 => feed_folder_cmd(Path::new(&q[0]), instance.as_deref()),
-                (q, instance) if q.len() == 2 => feed_cmd(&q[0], Path::new(&q[1]), instance.as_deref()),
+                (q, instance) if q.len() == 1 => {
+                    feed_folder_cmd(Path::new(&q[0]), instance.as_deref())
+                }
+                (q, instance) if q.len() == 2 => {
+                    feed_cmd(&q[0], Path::new(&q[1]), instance.as_deref())
+                }
                 _ => {
                     eprintln!("eh feed <mod> <file>   or   eh feed <folder>   [--instance <name>]");
                     ExitCode::from(2)
@@ -269,7 +290,13 @@ fn main() -> ExitCode {
                 eprintln!("eh stage <instance> <manifest.json> <compareKey> <archive> [--source <dir>]...");
                 return ExitCode::from(2);
             };
-            stage(instance, Path::new(manifest), key, Path::new(archive), &sources)
+            stage(
+                instance,
+                Path::new(manifest),
+                key,
+                Path::new(archive),
+                &sources,
+            )
         }
         Some("demo-progress") => {
             demo_progress();
@@ -348,7 +375,11 @@ fn nexus_fetch(file: &eh_engine::nexus::NexusFile, sha: &str, dest: &Path) -> Ex
         Ok(f) => {
             task.done();
             match &f.via {
-                Some(cdn) => println!("{} bytes via {cdn}, sha256 verified: {}", f.bytes, f.path.display()),
+                Some(cdn) => println!(
+                    "{} bytes via {cdn}, sha256 verified: {}",
+                    f.bytes,
+                    f.path.display()
+                ),
                 None => println!("already present and verified: {}", f.path.display()),
             }
             ExitCode::SUCCESS
@@ -434,7 +465,11 @@ fn collection_fetch(link: &str) -> ExitCode {
             task.done();
             print_revision(&f.revision);
             match &f.via {
-                Some(cdn) => println!("package: {} via {cdn} -> {}", gigabytes(f.bytes), f.path.display()),
+                Some(cdn) => println!(
+                    "package: {} via {cdn} -> {}",
+                    gigabytes(f.bytes),
+                    f.path.display()
+                ),
                 None => println!("package: already stored -> {}", f.path.display()),
             }
             let s = eh_engine::summarize_package(&f.package);
@@ -442,7 +477,10 @@ fn collection_fetch(link: &str) -> ExitCode {
                 "{} mods: {} from Nexus, {} bundled, {} supplied by the user; {} mirrored",
                 s.mods, s.nexus, s.bundled, s.user_supplied, s.mirrored
             );
-            println!("rebuildable by content (no installer run): {} of {}", s.rebuildable, s.mods);
+            println!(
+                "rebuildable by content (no installer run): {} of {}",
+                s.rebuildable, s.mods
+            );
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -462,13 +500,22 @@ fn package_inspect(path: &Path) -> ExitCode {
         }
     };
     let s = eh_engine::summarize_package(&read);
-    println!("{} {} by {} — {}", s.name, s.version, s.author, s.game.as_str());
+    println!(
+        "{} {} by {} — {}",
+        s.name,
+        s.version,
+        s.author,
+        s.game.as_str()
+    );
     println!("verification level: {}", s.verification_level);
     println!(
         "{} mods: {} from Nexus, {} bundled, {} supplied by the user; {} mirrored",
         s.mods, s.nexus, s.bundled, s.user_supplied, s.mirrored
     );
-    println!("rebuildable by content (no installer run): {} of {}", s.rebuildable, s.mods);
+    println!(
+        "rebuildable by content (no installer run): {} of {}",
+        s.rebuildable, s.mods
+    );
     for (name, why) in s.not_rebuildable.iter().take(20) {
         println!("  not rebuildable: {name} ({why})");
     }
@@ -505,17 +552,33 @@ fn split_flag(args: &[String], flag: &str) -> (Vec<String>, Option<String>) {
 fn print_game_paths(inst: &eh_engine::library::Instance) {
     match eh_engine::game_paths(inst) {
         Ok(p) => {
-            println!("  prefix:      {}{}", p.prefix.display(), if inst.config().prefix.is_none() { "  (Steam's, found by itself)" } else { "" });
+            println!(
+                "  prefix:      {}{}",
+                p.prefix.display(),
+                if inst.config().prefix.is_none() {
+                    "  (Steam's, found by itself)"
+                } else {
+                    ""
+                }
+            );
             println!("  build:       {:?}", p.store);
             println!(
                 "  plugins.txt: {}{}",
                 p.plugins_txt.display(),
-                if p.plugins_txt.exists() { "" } else { "  (not there yet: deploying writes it)" }
+                if p.plugins_txt.exists() {
+                    ""
+                } else {
+                    "  (not there yet: deploying writes it)"
+                }
             );
             println!(
                 "  My Games:    {}{}",
                 p.my_games.display(),
-                if p.my_games.exists() { "" } else { "  (not there yet: run the game once in this prefix)" }
+                if p.my_games.exists() {
+                    ""
+                } else {
+                    "  (not there yet: run the game once in this prefix)"
+                }
             );
         }
         Err(e) => println!("  prefix:      not known — {e}"),
@@ -550,7 +613,8 @@ fn instance_set_prefix(name: &str, prefix: &Path) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let mut inst = match eh_engine::library::InstanceId::new(name).and_then(|id| lib.instance(&id)) {
+    let mut inst = match eh_engine::library::InstanceId::new(name).and_then(|id| lib.instance(&id))
+    {
         Ok(i) => i,
         Err(e) => {
             eprintln!("eh instance set-prefix: {e}");
@@ -585,12 +649,20 @@ fn instance_create(name: &str, game: &str, game_dir: &Path, prefix: Option<&Path
     };
     let Some(game) = eh_engine::parse_game(game) else {
         let known: Vec<_> = eh_engine::GAMES.iter().map(|g| g.as_str()).collect();
-        eprintln!("eh instance create: unknown game {game:?}; one of {}", known.join(", "));
+        eprintln!(
+            "eh instance create: unknown game {game:?}; one of {}",
+            known.join(", ")
+        );
         return ExitCode::from(2);
     };
     match eh_engine::create_instance(&lib, InstanceConfig::new(id, game, game_dir.to_path_buf())) {
         Ok(mut i) => {
-            println!("created instance {} ({}) at {}", i.id(), game.as_str(), i.dir().display());
+            println!(
+                "created instance {} ({}) at {}",
+                i.id(),
+                game.as_str(),
+                i.dir().display()
+            );
             if let Some(p) = prefix {
                 if let Err(e) = eh_engine::set_prefix(&mut i, p) {
                     eprintln!("eh instance create: the prefix was not set: {e}");
@@ -620,7 +692,10 @@ fn instance_list() -> ExitCode {
         Ok(list) => {
             for i in list {
                 let c = i.config();
-                let pack = c.package.as_ref().map(|p| format!("{} {}", p.name, p.version));
+                let pack = c
+                    .package
+                    .as_ref()
+                    .map(|p| format!("{} {}", p.name, p.version));
                 println!(
                     "{}\t{}\t{}\t{}",
                     c.id,
@@ -653,9 +728,14 @@ fn split_instance(args: &[String]) -> (Vec<String>, Option<String>) {
 }
 
 /// The instance a command means: the one named, or the only one there is.
-fn pick_instance(lib: &eh_engine::library::Library, named: Option<&str>) -> Result<eh_engine::library::Instance, String> {
+fn pick_instance(
+    lib: &eh_engine::library::Library,
+    named: Option<&str>,
+) -> Result<eh_engine::library::Instance, String> {
     if let Some(name) = named {
-        return eh_engine::library::InstanceId::new(name).and_then(|id| lib.instance(&id)).map_err(|e| e.to_string());
+        return eh_engine::library::InstanceId::new(name)
+            .and_then(|id| lib.instance(&id))
+            .map_err(|e| e.to_string());
     }
     let mut all = lib.instances().map_err(|e| e.to_string())?;
     match all.len() {
@@ -663,7 +743,10 @@ fn pick_instance(lib: &eh_engine::library::Library, named: Option<&str>) -> Resu
         0 => Err("there are no instances yet; create one with `eh instance create`".into()),
         _ => Err(format!(
             "there are several instances ({}); say which with --instance <name>",
-            all.iter().map(|i| i.id().to_string()).collect::<Vec<_>>().join(", ")
+            all.iter()
+                .map(|i| i.id().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }
@@ -687,7 +770,12 @@ fn missing_cmd(instance: Option<&str>) -> ExitCode {
         }
         Ok(list) => {
             for (i, w) in list.iter().enumerate() {
-                println!("{:>3}. {}  — save as \"{}\"", i + 1, w.name, w.expected_filename);
+                println!(
+                    "{:>3}. {}  — save as \"{}\"",
+                    i + 1,
+                    w.name,
+                    w.expected_filename
+                );
                 if let Some(url) = &w.url {
                     println!("       {url}");
                 }
@@ -710,7 +798,11 @@ fn open_in_browser(url: &str) -> bool {
     if !(lower.starts_with("https://") || lower.starts_with("http://")) {
         return false;
     }
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
     std::process::Command::new(opener)
         .arg(url)
         .stdin(std::process::Stdio::null())
@@ -739,11 +831,17 @@ fn download_cmd(query: &str, instance: Option<&str>) -> ExitCode {
         }
     };
     let eh_engine::manifest::ModSource::External(src) = &m.source else {
-        println!("{} comes from Nexus; `eh install` downloads it for you.", m.name);
+        println!(
+            "{} comes from Nexus; `eh install` downloads it for you.",
+            m.name
+        );
         return ExitCode::SUCCESS;
     };
     if src.bundled {
-        println!("{} is carried inside the collection; there is nothing to download.", m.name);
+        println!(
+            "{} is carried inside the collection; there is nothing to download.",
+            m.name
+        );
         return ExitCode::SUCCESS;
     }
     println!("{}", m.name);
@@ -770,11 +868,13 @@ fn feed_cmd(query: &str, file: &Path, instance: Option<&str>) -> ExitCode {
     };
     let progress = render::for_environment();
     let result = pick_instance(&lib, instance).and_then(|inst| {
-        let (manifest, package_dir) = eh_engine::instance_manifest(&inst).map_err(|e| e.to_string())?;
+        let (manifest, package_dir) =
+            eh_engine::instance_manifest(&inst).map_err(|e| e.to_string())?;
         let list = eh_engine::missing(&lib, &inst).map_err(|e| e.to_string())?;
         let m = eh_engine::find_mod_by_query(&manifest, &list, query).map_err(|e| e.to_string())?;
         let task = progress.task(&m.name, None, Unit::Bytes);
-        let fed = eh_engine::feed(&lib, &inst, &package_dir, m, file, &task).map_err(|e| e.to_string());
+        let fed =
+            eh_engine::feed(&lib, &inst, &package_dir, m, file, &task).map_err(|e| e.to_string());
         match &fed {
             Ok(_) => task.done(),
             Err(_) => task.failed("not taken"),
@@ -783,7 +883,9 @@ fn feed_cmd(query: &str, file: &Path, instance: Option<&str>) -> ExitCode {
     });
     match result {
         Ok((name, inst, eh_engine::Fed::Matches)) => {
-            println!("{name}: this is the collection's archive. Run `eh install {inst}` to stage it.");
+            println!(
+                "{name}: this is the collection's archive. Run `eh install {inst}` to stage it."
+            );
             ExitCode::SUCCESS
         }
         Ok((name, inst, eh_engine::Fed::Equivalent { files, .. })) => {
@@ -802,7 +904,10 @@ fn feed_cmd(query: &str, file: &Path, instance: Option<&str>) -> ExitCode {
 
 fn feed_folder_cmd(dir: &Path, instance: Option<&str>) -> ExitCode {
     if !dir.is_dir() {
-        eprintln!("eh feed: {} is not a folder; to feed one file, name its mod: eh feed <mod> <file>", dir.display());
+        eprintln!(
+            "eh feed: {} is not a folder; to feed one file, name its mod: eh feed <mod> <file>",
+            dir.display()
+        );
         return ExitCode::from(2);
     }
     let lib = match library() {
@@ -811,12 +916,19 @@ fn feed_folder_cmd(dir: &Path, instance: Option<&str>) -> ExitCode {
     };
     let progress = render::for_environment();
     let task = progress.task(dir.display().to_string(), None, Unit::Bytes);
-    let result = pick_instance(&lib, instance)
-        .and_then(|inst| eh_engine::feed_folder(&lib, &inst, dir, &task).map(|r| (inst, r)).map_err(|e| e.to_string()));
+    let result = pick_instance(&lib, instance).and_then(|inst| {
+        eh_engine::feed_folder(&lib, &inst, dir, &task)
+            .map(|r| (inst, r))
+            .map_err(|e| e.to_string())
+    });
     match result {
         Ok((inst, r)) => {
             task.done();
-            println!("{} file(s) checked, {} mod(s) found:", r.files_hashed, r.matched.len());
+            println!(
+                "{} file(s) checked, {} mod(s) found:",
+                r.files_hashed,
+                r.matched.len()
+            );
             for name in &r.matched {
                 println!("  + {name}");
             }
@@ -838,7 +950,14 @@ fn deploy_dry_run(instance: Option<&str>, all_conflicts: bool) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let (preview, check) = match pick_instance(&lib, instance).and_then(|i| eh_engine::deploy_check(&i).map_err(|e| e.to_string())) {
+    let inst = match pick_instance(&lib, instance) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("eh deploy: {e}");
+            return ExitCode::from(65);
+        }
+    };
+    let (preview, check) = match eh_engine::deploy_check(&inst).map_err(|e| e.to_string()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("eh deploy: {e}");
@@ -847,7 +966,10 @@ fn deploy_dry_run(instance: Option<&str>, all_conflicts: bool) -> ExitCode {
     };
     let p = &preview.plan;
     let in_dir = |t: eh_engine::deploy::Target| p.files.iter().filter(|f| f.target == t).count();
-    let (data, root) = (in_dir(eh_engine::deploy::Target::ModPath), in_dir(eh_engine::deploy::Target::GameRoot));
+    let (data, root) = (
+        in_dir(eh_engine::deploy::Target::ModPath),
+        in_dir(eh_engine::deploy::Target::GameRoot),
+    );
     println!("{} → {}", preview.collection, preview.game_dir.display());
     println!(
         "  {} mods in order, {} files: {data} into {}/, {root} into the game folder",
@@ -862,41 +984,103 @@ fn deploy_dry_run(instance: Option<&str>, all_conflicts: bool) -> ExitCode {
         p.conflicts.len() - by_order,
         by_order
     );
-    let shown: Vec<_> = p.conflicts.iter().filter(|c| all_conflicts || c.by_install_order).collect();
-    for c in shown.iter().take(if all_conflicts { usize::MAX } else { 10 }) {
+    let shown: Vec<_> = p
+        .conflicts
+        .iter()
+        .filter(|c| all_conflicts || c.by_install_order)
+        .collect();
+    for c in shown
+        .iter()
+        .take(if all_conflicts { usize::MAX } else { 10 })
+    {
         println!(
             "    {}{}  ← {} (over {}){}",
-            if c.target == eh_engine::deploy::Target::GameRoot { "[game] " } else { "" },
+            if c.target == eh_engine::deploy::Target::GameRoot {
+                "[game] "
+            } else {
+                ""
+            },
             c.path,
             preview.name(&c.winner),
-            c.losers.iter().map(|l| preview.name(l)).collect::<Vec<_>>().join(", "),
-            if c.by_install_order { "  [install order]" } else { "" }
+            c.losers
+                .iter()
+                .map(|l| preview.name(l))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if c.by_install_order {
+                "  [install order]"
+            } else {
+                ""
+            }
         );
     }
     if !all_conflicts && by_order > 10 {
-        println!("    … {} more decided by install order (--conflicts lists every conflict)", by_order - 10);
+        println!(
+            "    … {} more decided by install order (--conflicts lists every conflict)",
+            by_order - 10
+        );
     }
     if !p.fully_overridden.is_empty() {
         let names: Vec<&str> = p.fully_overridden.iter().map(|k| preview.name(k)).collect();
-        println!("  {} mods lose every one of their files to others: {}", names.len(), names.join(", "));
+        println!(
+            "  {} mods lose every one of their files to others: {}",
+            names.len(),
+            names.join(", ")
+        );
     }
     if !p.unresolved_rules.is_empty() {
         println!("  {} rules could not be placed:", p.unresolved_rules.len());
         for u in p.unresolved_rules.iter().take(5) {
-            println!("    {} → {}: {}", preview.name(&u.source), u.reference, u.why);
+            println!(
+                "    {} → {}: {}",
+                preview.name(&u.source),
+                u.reference,
+                u.why
+            );
         }
     }
     println!("  not deployed: {} disabled", p.disabled.len());
     for (key, t) in &p.unsupported {
-        println!("  BLOCKS DEPLOYMENT: {} has mod type {t:?}, which this build cannot place", preview.name(key));
+        println!(
+            "  BLOCKS DEPLOYMENT: {} has mod type {t:?}, which this build cannot place",
+            preview.name(key)
+        );
     }
     for key in &p.no_file_list {
-        println!("  BLOCKS DEPLOYMENT: {} has no recorded file list", preview.name(key));
+        println!(
+            "  BLOCKS DEPLOYMENT: {} has no recorded file list",
+            preview.name(key)
+        );
     }
     if !preview.unstaged.is_empty() {
-        println!("  {} mods are not staged yet — run `eh install` first", preview.unstaged.len());
+        println!(
+            "  {} mods are not staged yet — run `eh install` first",
+            preview.unstaged.len()
+        );
     }
     print_check(&check);
+    match eh_engine::loadorder_state(&inst) {
+        Ok(a) => {
+            use eh_engine::LoadOrderState::*;
+            let listed = a
+                .report
+                .as_ref()
+                .map(|r| r.check.lines.iter().filter(|l| listed_plugin(l)).count())
+                .unwrap_or_default();
+            match &a.state {
+                AsCurator | Drifted | NotOurs => {
+                    println!("  plugins.txt: the curator's order would be written ({listed} plugins)")
+                }
+                NoPlugins => println!("  plugins.txt: not written — the collection pins no plugin order"),
+                Blocked(n) => println!(
+                    "  plugins.txt: not written — the order has {n} problem(s) that would break the game; \
+                     `eh loadorder --dry-run` lists them"
+                ),
+                CannotWrite(why) => println!("  plugins.txt: not written — {why}"),
+            }
+        }
+        Err(e) => println!("  plugins.txt: not written — {e}"),
+    }
     println!("dry run: the game folder was read, not changed (a test link was made and removed)");
     if p.is_deployable() && preview.unstaged.is_empty() && check.is_clear() {
         ExitCode::SUCCESS
@@ -931,7 +1115,10 @@ fn deploy_cmd(instance: Option<&str>) -> ExitCode {
                 a.linked, a.already_in_place, a.backed_up, a.created_dirs
             );
             if a.backed_up > 0 {
-                println!("  backups are in {}", inst.staging_root().join(".eh-backups").display());
+                println!(
+                    "  backups are in {}",
+                    inst.staging_root().join(".eh-backups").display()
+                );
             }
             let p = &d.pruned;
             if p.removed + p.restored > 0 {
@@ -941,6 +1128,17 @@ fn deploy_cmd(instance: Option<&str>) -> ExitCode {
                 );
             }
             print_left_alone(&p.left_alone);
+            match &d.load_order {
+                eh_engine::LoadOrderStep::Written(w) => print_load_order_written(w),
+                eh_engine::LoadOrderStep::NoPlugins => {
+                    println!(
+                        "  plugins.txt: the collection pins no plugin order, so yours is untouched"
+                    )
+                }
+                eh_engine::LoadOrderStep::Skipped(why) => {
+                    println!("  plugins.txt: not written — {why}")
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -948,6 +1146,58 @@ fn deploy_cmd(instance: Option<&str>) -> ExitCode {
             eprintln!("eh deploy: {e}");
             ExitCode::from(65)
         }
+    }
+}
+
+/// A line the curator pinned: not what the game loads by itself, which
+/// `plugins.txt` does not hold.
+fn listed_plugin(l: &eh_engine::loadorder::Line) -> bool {
+    !matches!(
+        l.origin,
+        eh_engine::loadorder::Origin::Native | eh_engine::loadorder::Origin::CreationClub
+    )
+}
+
+/// What writing the curator's order did, in the words the person at the
+/// screen needs — shared by `loadorder --yes` and `deploy --yes`.
+fn print_load_order_written(w: &eh_engine::LoadOrderWritten) {
+    let listed = w
+        .report
+        .check
+        .lines
+        .iter()
+        .filter(|l| listed_plugin(l))
+        .count();
+    if w.written.unchanged {
+        println!(
+            "{} already holds this load order ({listed} plugins)",
+            w.written.path.display()
+        );
+    } else {
+        println!(
+            "wrote {listed} plugins in the curator's order to {}",
+            w.written.path.display()
+        );
+        println!("  (the game's own and Creation Club plugins load first by themselves and are not listed)");
+    }
+    if w.written.kept_original {
+        println!(
+            "  your previous plugins.txt is kept; `eh loadorder --restore --yes` puts it back"
+        );
+    }
+    if let Some(p) = &w.written.set_aside {
+        println!(
+            "  plugins.txt had been changed since it was written; that version is kept at {}",
+            p.display()
+        );
+    }
+    if !w.non_ascii.is_empty() {
+        println!(
+            "  note: {} name(s) are not plain ASCII; the game reads them through the prefix's code page, \
+             so under a non-Western locale they may not match: {}",
+            w.non_ascii.len(),
+            w.non_ascii.join(", ")
+        );
     }
 }
 
@@ -981,20 +1231,29 @@ fn verify_cmd(instance: Option<&str>, quick: bool, fix: bool) -> ExitCode {
     let name = |k: &str| report.names.get(k).cloned().unwrap_or_else(|| k.to_owned());
     println!(
         "{}: {} of {} files as the curator had them{}",
-        if v.deployment { "game folder" } else { "staging (nothing deployed yet)" },
+        if v.deployment {
+            "game folder"
+        } else {
+            "staging (nothing deployed yet)"
+        },
         v.ok,
         v.checked,
         if quick { " (sizes only)" } else { "" }
     );
     if v.size_only > 0 && !quick {
-        println!("  {} files have no recorded hash and were checked by size only", v.size_only);
+        println!(
+            "  {} files have no recorded hash and were checked by size only",
+            v.size_only
+        );
     }
     for f in v.findings.iter().take(30) {
         let what = match &f.kind {
             Missing => "missing".to_owned(),
             NotOurs => "replaced by something Event Horizon did not put there".to_owned(),
             Outdated => "an older staging of the mod — run `eh deploy --yes`".to_owned(),
-            WrongSize { expected, got } => format!("wrong size ({got} bytes, the curator's has {expected})"),
+            WrongSize { expected, got } => {
+                format!("wrong size ({got} bytes, the curator's has {expected})")
+            }
             WrongBytes { .. } => "different bytes from the curator's".to_owned(),
         };
         println!("  {} — {}  [{}]", f.path.display(), what, name(&f.mod_key));
@@ -1008,9 +1267,33 @@ fn verify_cmd(instance: Option<&str>, quick: bool, fix: bool) -> ExitCode {
     for b in &v.blockers {
         println!("  cannot check: {}", describe_blocker(b));
     }
+    if let Some(a) = &report.load_order {
+        use eh_engine::LoadOrderState::*;
+        match &a.state {
+            AsCurator => println!("  load order: the curator's, in plugins.txt"),
+            Drifted => println!(
+                "  load order: plugins.txt no longer holds the curator's order — `eh loadorder --yes` writes it again"
+            ),
+            NotOurs => println!(
+                "  load order: plugins.txt is not the curator's (never written, or yours was put back) \
+                 — `eh loadorder --yes` writes it"
+            ),
+            NoPlugins => println!(
+                "  load order: the collection pins no plugin order, so plugins.txt stays yours"
+            ),
+            Blocked(n) => println!(
+                "  load order: {n} problem(s) that would break the game — `eh loadorder --dry-run` lists them"
+            ),
+            CannotWrite(why) => println!("  load order: not compared — {why}"),
+        }
+    }
     if !report.restage.is_empty() {
         let names: Vec<String> = report.restage.iter().map(|k| name(k)).collect();
-        println!("  {} mods have wrong files in staging itself: {}", names.len(), names.join(", "));
+        println!(
+            "  {} mods have wrong files in staging itself: {}",
+            names.len(),
+            names.join(", ")
+        );
         if fix {
             match eh_engine::forget_for_restage(&inst, &report.restage) {
                 Ok(n) => println!(
@@ -1020,10 +1303,25 @@ fn verify_cmd(instance: Option<&str>, quick: bool, fix: bool) -> ExitCode {
                 Err(e) => eprintln!("eh verify: {e}"),
             }
         } else {
-            println!("  run `eh verify --fix` to have `eh install` stage them again from their archives");
+            println!(
+                "  run `eh verify --fix` to have `eh install` stage them again from their archives"
+            );
         }
     }
-    if v.is_clean() {
+    let load_order_ok = report
+        .load_order
+        .as_ref()
+        .map(|a| {
+            matches!(
+                a.state,
+                // NoPlugins is not a problem: there is nothing to watch, and
+                // plugins.txt stays the user's. Every other non-AsCurator
+                // state is something the person should act on.
+                eh_engine::LoadOrderState::AsCurator | eh_engine::LoadOrderState::NoPlugins
+            )
+        })
+        .unwrap_or(true);
+    if v.is_clean() && load_order_ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -1036,7 +1334,9 @@ fn loadorder_dry_run(instance: Option<&str>, all: bool) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let report = match pick_instance(&lib, instance).and_then(|i| eh_engine::loadorder_check(&i).map_err(|e| e.to_string())) {
+    let report = match pick_instance(&lib, instance)
+        .and_then(|i| eh_engine::loadorder_check(&i).map_err(|e| e.to_string()))
+    {
         Ok(r) => r,
         Err(e) => {
             eprintln!("eh loadorder: {e}");
@@ -1044,10 +1344,20 @@ fn loadorder_dry_run(instance: Option<&str>, all: bool) -> ExitCode {
         }
     };
     let c = &report.check;
-    println!("load order for {} ({})", report.collection, report.game.as_str());
+    println!(
+        "load order for {} ({})",
+        report.collection,
+        report.game.as_str()
+    );
     match (&report.plugins_txt, &report.prefix_problem) {
-        (Some(p), _) => println!("  plugins.txt: {}{}", p.display(), if p.exists() { "" } else { "  (not there yet)" }),
-        (None, Some(why)) => println!("  plugins.txt: not known — {why}\n  (your own plugins are counted as off until it is)"),
+        (Some(p), _) => println!(
+            "  plugins.txt: {}{}",
+            p.display(),
+            if p.exists() { "" } else { "  (not there yet)" }
+        ),
+        (None, Some(why)) => println!(
+            "  plugins.txt: not known — {why}\n  (your own plugins are counted as off until it is)"
+        ),
         _ => {}
     }
     let count = |o: Origin| c.lines.iter().filter(|l| l.origin == o).count();
@@ -1064,7 +1374,11 @@ fn loadorder_dry_run(instance: Option<&str>, all: bool) -> ExitCode {
         c.regular,
         c.limit,
         c.light,
-        if c.medium > 0 { format!(", {} medium", c.medium) } else { String::new() }
+        if c.medium > 0 {
+            format!(", {} medium", c.medium)
+        } else {
+            String::new()
+        }
     );
     if c.over_limit() {
         println!("  BLOCKS: {} regular plugins are more than the {} the game can load — it will not start", c.regular, c.limit);
@@ -1103,7 +1417,12 @@ fn loadorder_dry_run(instance: Option<&str>, all: bool) -> ExitCode {
                 Origin::Collection => "collection",
                 Origin::Extra => "yours",
             };
-            println!("  {:>4}  {}{}  [{origin}]", i, if l.enabled { "*" } else { " " }, l.name);
+            println!(
+                "  {:>4}  {}{}  [{origin}]",
+                i,
+                if l.enabled { "*" } else { " " },
+                l.name
+            );
         }
     }
     println!("dry run: nothing was written");
@@ -1118,7 +1437,10 @@ fn print_left_alone(paths: &[std::path::PathBuf]) {
     if paths.is_empty() {
         return;
     }
-    println!("  {} files were changed by someone else after deploying, so they were left in place:", paths.len());
+    println!(
+        "  {} files were changed by someone else after deploying, so they were left in place:",
+        paths.len()
+    );
     for p in paths.iter().take(10) {
         println!("    {}", p.display());
     }
@@ -1129,38 +1451,16 @@ fn loadorder_write_cmd(instance: Option<&str>) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let w = match pick_instance(&lib, instance).and_then(|i| eh_engine::loadorder_write(&i).map_err(|e| e.to_string())) {
+    let w = match pick_instance(&lib, instance)
+        .and_then(|i| eh_engine::loadorder_write(&i).map_err(|e| e.to_string()))
+    {
         Ok(w) => w,
         Err(e) => {
             eprintln!("eh loadorder: {e}");
             return ExitCode::from(65);
         }
     };
-    let lines = &w.report.check.lines;
-    let listed = lines
-        .iter()
-        .filter(|l| !matches!(l.origin, eh_engine::loadorder::Origin::Native | eh_engine::loadorder::Origin::CreationClub))
-        .count();
-    if w.written.unchanged {
-        println!("{} already holds this load order ({listed} plugins)", w.written.path.display());
-    } else {
-        println!("wrote {listed} plugins to {}", w.written.path.display());
-        println!("  (the game's own and Creation Club plugins load first by themselves and are not listed)");
-    }
-    if w.written.kept_original {
-        println!("  your previous plugins.txt is kept; `eh loadorder --restore --yes` puts it back");
-    }
-    if let Some(p) = &w.written.set_aside {
-        println!("  plugins.txt had been changed since it was written; that version is kept at {}", p.display());
-    }
-    if !w.non_ascii.is_empty() {
-        println!(
-            "  note: {} name(s) are not plain ASCII; the game reads them through the prefix's code page, so under a \
-             non-Western locale they may not match: {}",
-            w.non_ascii.len(),
-            w.non_ascii.join(", ")
-        );
-    }
+    print_load_order_written(&w);
     ExitCode::SUCCESS
 }
 
@@ -1170,19 +1470,34 @@ fn loadorder_restore_cmd(instance: Option<&str>) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    match pick_instance(&lib, instance).and_then(|i| eh_engine::loadorder_restore(&i).map_err(|e| e.to_string())) {
+    match pick_instance(&lib, instance)
+        .and_then(|i| eh_engine::loadorder_restore(&i).map_err(|e| e.to_string()))
+    {
         Ok(None) => println!("this instance has not written plugins.txt; nothing to put back"),
         Ok(Some(r)) => {
             match r.action {
-                RestoreAction::PutBack => println!("your plugins.txt is back at {}", r.path.display()),
-                RestoreAction::Removed => println!("there was no plugins.txt before; ours at {} is removed", r.path.display()),
-                RestoreAction::AlreadyOriginal => println!("{} already is your original", r.path.display()),
+                RestoreAction::PutBack => {
+                    println!("your plugins.txt is back at {}", r.path.display())
+                }
+                RestoreAction::Removed => println!(
+                    "there was no plugins.txt before; ours at {} is removed",
+                    r.path.display()
+                ),
+                RestoreAction::AlreadyOriginal => {
+                    println!("{} already is your original", r.path.display())
+                }
             }
             if let Some(p) = &r.set_aside {
-                println!("  it had been changed since it was written; that version is kept at {}", p.display());
+                println!(
+                    "  it had been changed since it was written; that version is kept at {}",
+                    p.display()
+                );
             }
             if !r.kept_aside.is_empty() {
-                println!("  {} changed version(s) kept for you to look at:", r.kept_aside.len());
+                println!(
+                    "  {} changed version(s) kept for you to look at:",
+                    r.kept_aside.len()
+                );
                 for p in &r.kept_aside {
                     println!("    {}", p.display());
                 }
@@ -1212,9 +1527,30 @@ fn purge_cmd(instance: Option<&str>) -> ExitCode {
         Ok(p) => {
             println!(
                 "{} files taken out of the game folder, {} original files put back, {} folders removed",
-                p.removed, p.restored, p.folders_removed
+                p.files.removed, p.files.restored, p.files.folders_removed
             );
-            print_left_alone(&p.left_alone);
+            print_left_alone(&p.files.left_alone);
+            if let Some(r) = &p.plugins_txt {
+                use eh_engine::loadorder::RestoreAction;
+                match r.action {
+                    RestoreAction::PutBack => {
+                        println!("your plugins.txt is back at {}", r.path.display())
+                    }
+                    RestoreAction::Removed => println!(
+                        "there was no plugins.txt before; ours at {} is removed",
+                        r.path.display()
+                    ),
+                    RestoreAction::AlreadyOriginal => {
+                        println!("{} already is your original", r.path.display())
+                    }
+                }
+                if let Some(aside) = &r.set_aside {
+                    println!(
+                        "  it had been changed since it was written; that version is kept at {}",
+                        aside.display()
+                    );
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -1283,13 +1619,14 @@ fn install(instance: &str, what: Option<&str>) -> ExitCode {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let mut inst = match eh_engine::library::InstanceId::new(instance).and_then(|id| lib.instance(&id)) {
-        Ok(i) => i,
-        Err(e) => {
-            eprintln!("eh install: {e}");
-            return ExitCode::from(65);
-        }
-    };
+    let mut inst =
+        match eh_engine::library::InstanceId::new(instance).and_then(|id| lib.instance(&id)) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("eh install: {e}");
+                return ExitCode::from(65);
+            }
+        };
     // A key is optional: a collection whose mods are all bundled needs none.
     let client = eh_engine::nexus::load_api_key().ok().map(|(key, source)| {
         eprintln!("using the Nexus API key from {source}");
@@ -1301,7 +1638,10 @@ fn install(instance: &str, what: Option<&str>) -> ExitCode {
         None => match inst.config().package.as_ref().and_then(|p| p.file.clone()) {
             Some(f) if f.is_file() => f.display().to_string(),
             Some(f) => {
-                eprintln!("eh install: the package installed last, {}, is gone; name it again", f.display());
+                eprintln!(
+                    "eh install: the package installed last, {}, is gone; name it again",
+                    f.display()
+                );
                 return ExitCode::from(66);
             }
             None => {
@@ -1378,18 +1718,25 @@ fn install(instance: &str, what: Option<&str>) -> ExitCode {
     }
 }
 
-fn stage(instance: &str, manifest: &Path, key: &str, archive: &Path, sources: &[String]) -> ExitCode {
+fn stage(
+    instance: &str,
+    manifest: &Path,
+    key: &str,
+    archive: &Path,
+    sources: &[String],
+) -> ExitCode {
     let lib = match library() {
         Ok(l) => l,
         Err(code) => return code,
     };
-    let mut inst = match eh_engine::library::InstanceId::new(instance).and_then(|id| lib.instance(&id)) {
-        Ok(i) => i,
-        Err(e) => {
-            eprintln!("eh stage: {e}");
-            return ExitCode::from(65);
-        }
-    };
+    let mut inst =
+        match eh_engine::library::InstanceId::new(instance).and_then(|id| lib.instance(&id)) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("eh stage: {e}");
+                return ExitCode::from(65);
+            }
+        };
     let parsed = match eh_engine::load_manifest(manifest) {
         Ok(p) => p,
         Err(e) => {
@@ -1404,7 +1751,14 @@ fn stage(instance: &str, manifest: &Path, key: &str, archive: &Path, sources: &[
     let progress = render::for_environment();
     let task = progress.task(&m.name, None, Unit::Bytes);
     let source_paths: Vec<&Path> = sources.iter().map(Path::new).collect();
-    match eh_engine::stage_into_instance(&mut inst, &parsed.manifest, m, archive, &source_paths, &task) {
+    match eh_engine::stage_into_instance(
+        &mut inst,
+        &parsed.manifest,
+        m,
+        archive,
+        &source_paths,
+        &task,
+    ) {
         Ok(s) => {
             task.done();
             println!(
@@ -1414,7 +1768,10 @@ fn stage(instance: &str, manifest: &Path, key: &str, archive: &Path, sources: &[
                 inst.staging_dir_for(&m.compare_key).display()
             );
             if s.refused_entries > 0 {
-                eprintln!("note: the archive had {} entries refused for safety", s.refused_entries);
+                eprintln!(
+                    "note: the archive had {} entries refused for safety",
+                    s.refused_entries
+                );
             }
             ExitCode::SUCCESS
         }
@@ -1485,7 +1842,13 @@ mod tests {
     #[test]
     fn only_web_pages_from_a_manifest_are_handed_to_the_desktop() {
         // A refused link returns before anything is spawned.
-        for url in ["file:///home/user/.ssh/id_rsa", "steam://run/1", "javascript:alert(1)", "smb://host/share", "/etc/passwd"] {
+        for url in [
+            "file:///home/user/.ssh/id_rsa",
+            "steam://run/1",
+            "javascript:alert(1)",
+            "smb://host/share",
+            "/etc/passwd",
+        ] {
             assert!(!open_in_browser(url), "{url}");
         }
     }

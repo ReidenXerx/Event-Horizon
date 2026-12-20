@@ -13,7 +13,6 @@ eh-archive = { workspace = true }
 eh-fomod = { workspace = true }
 eh-plugin = { workspace = true }
 eh-loadorder = { workspace = true }
-eh-resolver = { workspace = true }
 eh-deploy = { workspace = true }
 eh-nexus = { workspace = true }
 eh-library = { workspace = true }

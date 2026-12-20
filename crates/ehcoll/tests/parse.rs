@@ -61,7 +61,10 @@ fn the_manifest_typescript_produced_parses_here() {
             ModSource::External(_) => "external",
         })
         .collect();
-    assert!(kinds.contains(&"nexus") && kinds.contains(&"external"), "{kinds:?}");
+    assert!(
+        kinds.contains(&"nexus") && kinds.contains(&"external"),
+        "{kinds:?}"
+    );
 }
 
 #[test]
@@ -107,7 +110,11 @@ fn a_non_object_top_level_is_refused() {
 fn invalid_json_is_one_clear_error_not_a_panic() {
     let err = parse_manifest("{ not json").unwrap_err();
     assert_eq!(err.errors.len(), 1);
-    assert!(err.errors[0].contains("not valid JSON"), "{}", err.errors[0]);
+    assert!(
+        err.errors[0].contains("not valid JSON"),
+        "{}",
+        err.errors[0]
+    );
 }
 
 // ── No whack-a-mole ────────────────────────────────────────────────────────
@@ -135,7 +142,10 @@ fn the_error_message_lists_them_all() {
     v["package"].as_object_mut().unwrap().remove("name");
     let rendered = parse(&v).unwrap_err().to_string();
     assert!(rendered.contains("2 problems"), "{rendered}");
-    assert!(rendered.contains("author") && rendered.contains("name"), "{rendered}");
+    assert!(
+        rendered.contains("author") && rendered.contains("name"),
+        "{rendered}"
+    );
 }
 
 // ── Additive schema ────────────────────────────────────────────────────────
@@ -164,9 +174,15 @@ fn load_order_and_userlist_are_backfilled_when_absent() {
 #[test]
 fn an_absent_verification_level_is_not_an_error() {
     let mut v = valid();
-    v["package"].as_object_mut().unwrap().remove("verificationLevel");
+    v["package"]
+        .as_object_mut()
+        .unwrap()
+        .remove("verificationLevel");
     let m = parse(&v).unwrap().manifest;
-    assert_eq!(m.package.verification_level, None, "absent reads as None, not as an error");
+    assert_eq!(
+        m.package.verification_level, None,
+        "absent reads as None, not as an error"
+    );
 }
 
 // ── Identity invariants ────────────────────────────────────────────────────
@@ -249,14 +265,20 @@ fn an_unsupported_game_is_refused() {
 
 #[test]
 fn a_url_we_cannot_present_is_dropped_not_treated_as_invalid() {
-    for bad in ["nxm://fallout4/mods/1/files/2", "C:\\Users\\curator\\Downloads\\x.7z", "ftp://x/y"] {
+    for bad in [
+        "nxm://fallout4/mods/1/files/2",
+        "C:\\Users\\curator\\Downloads\\x.7z",
+        "ftp://x/y",
+    ] {
         let mut v = valid();
         let i = external_index(&v);
         v["mods"][i]["source"]["url"] = json!(bad);
         let m = parse(&v)
             .unwrap_or_else(|e| panic!("{bad:?} must not invalidate the manifest: {e}"))
             .manifest;
-        let ModSource::External(src) = &m.mods[i].source else { panic!("expected external") };
+        let ModSource::External(src) = &m.mods[i].source else {
+            panic!("expected external")
+        };
         assert_eq!(src.url, None, "{bad:?} should have been dropped");
     }
 }
@@ -267,8 +289,13 @@ fn an_http_url_survives_and_is_trimmed() {
     let i = external_index(&v);
     v["mods"][i]["source"]["url"] = json!("  https://www.loverslab.com/files/file/14263-x/  ");
     let m = parse(&v).unwrap().manifest;
-    let ModSource::External(src) = &m.mods[i].source else { panic!("expected external") };
-    assert_eq!(src.url.as_deref(), Some("https://www.loverslab.com/files/file/14263-x/"));
+    let ModSource::External(src) = &m.mods[i].source else {
+        panic!("expected external")
+    };
+    assert_eq!(
+        src.url.as_deref(),
+        Some("https://www.loverslab.com/files/file/14263-x/")
+    );
 }
 
 #[test]
@@ -276,8 +303,12 @@ fn an_unknown_download_mode_is_dropped_not_rejected() {
     let mut v = valid();
     let i = external_index(&v);
     v["mods"][i]["source"]["downloadMode"] = json!("carrier-pigeon");
-    let m = parse(&v).expect("an unknown mode must not invalidate the manifest").manifest;
-    let ModSource::External(src) = &m.mods[i].source else { panic!("expected external") };
+    let m = parse(&v)
+        .expect("an unknown mode must not invalidate the manifest")
+        .manifest;
+    let ModSource::External(src) = &m.mods[i].source else {
+        panic!("expected external")
+    };
     assert_eq!(src.download_mode, None);
 }
 
@@ -289,7 +320,10 @@ fn a_dangling_rule_source_warns_but_still_parses() {
     v["rules"][0]["source"] = json!("nexus:999999:888888");
     let outcome = parse(&v).expect("structurally valid despite the dangling rule");
     assert!(
-        outcome.warnings.iter().any(|w| w.contains("rules[0].source")),
+        outcome
+            .warnings
+            .iter()
+            .any(|w| w.contains("rules[0].source")),
         "{:#?}",
         outcome.warnings
     );
@@ -303,7 +337,10 @@ fn a_partially_pinned_reference_does_not_warn() {
     v["rules"][0]["reference"] = json!("nexus:1234");
     let outcome = parse(&v).unwrap();
     assert!(
-        !outcome.warnings.iter().any(|w| w.contains("rules[0].reference")),
+        !outcome
+            .warnings
+            .iter()
+            .any(|w| w.contains("rules[0].reference")),
         "a partial pin must not warn: {:#?}",
         outcome.warnings
     );
@@ -315,7 +352,10 @@ fn a_fully_pinned_dangling_reference_does_warn() {
     v["rules"][0]["reference"] = json!("nexus:1234:5678");
     let outcome = parse(&v).unwrap();
     assert!(
-        outcome.warnings.iter().any(|w| w.contains("rules[0].reference")),
+        outcome
+            .warnings
+            .iter()
+            .any(|w| w.contains("rules[0].reference")),
         "{:#?}",
         outcome.warnings
     );
@@ -345,7 +385,10 @@ fn a_userlist_plugin_outside_the_collection_warns() {
     v["userlist"]["plugins"][0]["name"] = json!("SomeoneElsesMod.esp");
     let outcome = parse(&v).unwrap();
     assert!(
-        outcome.warnings.iter().any(|w| w.contains("userlist.plugins[0].name")),
+        outcome
+            .warnings
+            .iter()
+            .any(|w| w.contains("userlist.plugins[0].name")),
         "{:#?}",
         outcome.warnings
     );
@@ -370,7 +413,10 @@ fn warnings_match_the_normative_typescript_implementation_exactly() {
          userlist.groups. Vortex will tolerate the dangling reference but the rule may \
          not behave as intended.",
     ];
-    assert_eq!(outcome.warnings, expected, "diverged from the TypeScript side");
+    assert_eq!(
+        outcome.warnings, expected,
+        "diverged from the TypeScript side"
+    );
 }
 
 // ── Schema v2 ──────────────────────────────────────────────────────────────
@@ -416,7 +462,9 @@ fn a_staging_path_that_escapes_the_mod_folder_is_refused() {
         state(&mut v)["stagingFiles"][0]["path"] = json!(bad);
         let errors = errors_of(&v);
         assert!(
-            errors.iter().any(|e| e.contains("stagingFiles[0].path") && e.contains(why)),
+            errors
+                .iter()
+                .any(|e| e.contains("stagingFiles[0].path") && e.contains(why)),
             "{bad:?} must be refused for {why}: {errors:#?}"
         );
     }
@@ -435,7 +483,10 @@ fn mirror_from_archive_naming_a_staged_file_is_kept() {
     let mut v = valid();
     state(&mut v).insert("mirrorFromArchive".into(), json!(["Data/a.esp"]));
     let m = parse(&v).unwrap().manifest;
-    assert_eq!(m.mods[0].state.mirror_from_archive.as_deref(), Some(&["Data/a.esp".to_owned()][..]));
+    assert_eq!(
+        m.mods[0].state.mirror_from_archive.as_deref(),
+        Some(&["Data/a.esp".to_owned()][..])
+    );
 }
 
 #[test]
@@ -481,10 +532,17 @@ fn native_plugins_are_read_leniently_and_never_refuse() {
         ]),
     );
     let outcome = parse(&v).expect("nativePlugins is advisory and must never refuse a package");
-    let native = outcome.manifest.mods[0].state.native_plugins.clone().unwrap();
+    let native = outcome.manifest.mods[0]
+        .state
+        .native_plugins
+        .clone()
+        .unwrap();
     assert_eq!(native.len(), 3, "{native:#?}");
     assert_eq!(native[0].kind, NativePluginKind::Declares);
-    assert_eq!(native[0].runtimes.as_deref(), Some(&["1.6.1170".to_owned()][..]));
+    assert_eq!(
+        native[0].runtimes.as_deref(),
+        Some(&["1.6.1170".to_owned()][..])
+    );
     assert_eq!(native[0].has_query, Some(true));
     assert_eq!(native[1].extender, NativeExtender::F4se);
     assert_eq!(native[1].kind, NativePluginKind::QueryOnly);
@@ -493,10 +551,17 @@ fn native_plugins_are_read_leniently_and_never_refuse() {
 
 #[test]
 fn native_plugins_with_nothing_readable_reads_as_absent() {
-    for raw in [json!([]), json!([{ "kind": "nope" }]), json!("not an array"), json!(5)] {
+    for raw in [
+        json!([]),
+        json!([{ "kind": "nope" }]),
+        json!("not an array"),
+        json!(5),
+    ] {
         let mut v = valid();
         state(&mut v).insert("nativePlugins".into(), raw.clone());
-        let m = parse(&v).unwrap_or_else(|e| panic!("{raw} refused: {e}")).manifest;
+        let m = parse(&v)
+            .unwrap_or_else(|e| panic!("{raw} refused: {e}"))
+            .manifest;
         assert_eq!(m.mods[0].state.native_plugins, None, "{raw}");
     }
 }
@@ -506,16 +571,28 @@ fn light_flag_bit_is_carried_so_starfield_flags_survive() {
     for raw in [json!(256), json!(256.0), json!(512)] {
         let mut v = valid();
         v["plugins"]["lightFlagBit"] = raw.clone();
-        let m = parse(&v).unwrap_or_else(|e| panic!("{raw} refused: {e}")).manifest;
+        let m = parse(&v)
+            .unwrap_or_else(|e| panic!("{raw} refused: {e}"))
+            .manifest;
         assert_eq!(m.plugins.light_flag_bit, Some(raw.as_f64().unwrap() as u32));
     }
     let m = parse(&valid()).unwrap().manifest;
-    assert_eq!(m.plugins.light_flag_bit, None, "absent stays absent: it MEANS 0x200");
+    assert_eq!(
+        m.plugins.light_flag_bit, None,
+        "absent stays absent: it MEANS 0x200"
+    );
 }
 
 #[test]
 fn a_light_flag_bit_that_is_not_one_bit_is_refused() {
-    for raw in [json!(0), json!(3), json!(-256), json!(256.5), json!("256"), json!(0x1_0000_0000u64)] {
+    for raw in [
+        json!(0),
+        json!(3),
+        json!(-256),
+        json!(256.5),
+        json!("256"),
+        json!(0x1_0000_0000u64),
+    ] {
         let mut v = valid();
         v["plugins"]["lightFlagBit"] = raw.clone();
         let errors = errors_of(&v);
@@ -530,11 +607,16 @@ fn a_light_flag_bit_that_is_not_one_bit_is_refused() {
 fn deployment_method_assumed_is_only_ever_true_or_absent() {
     let mut v = valid();
     v["vortex"]["deploymentMethodAssumed"] = json!(true);
-    assert_eq!(parse(&v).unwrap().manifest.vortex.deployment_method_assumed, Some(true));
+    assert_eq!(
+        parse(&v).unwrap().manifest.vortex.deployment_method_assumed,
+        Some(true)
+    );
     for raw in [json!(false), json!("yes"), json!(1)] {
         let mut v = valid();
         v["vortex"]["deploymentMethodAssumed"] = raw.clone();
-        let m = parse(&v).unwrap_or_else(|e| panic!("{raw} refused: {e}")).manifest;
+        let m = parse(&v)
+            .unwrap_or_else(|e| panic!("{raw} refused: {e}"))
+            .manifest;
         assert_eq!(m.vortex.deployment_method_assumed, None, "{raw}");
     }
 }
@@ -565,8 +647,86 @@ fn every_v2_field_survives_a_serde_round_trip() {
     // Spelled as TypeScript spells them, or the other side cannot read ours.
     assert_eq!(json["vortex"]["deploymentMethodAssumed"], json!(true));
     assert_eq!(json["plugins"]["lightFlagBit"], json!(256));
-    assert_eq!(json["mods"][0]["state"]["mirrorFromArchive"], json!(["Data/a.esp"]));
-    assert_eq!(json["mods"][0]["state"]["nativePlugins"][0]["kind"], json!("query-only"));
+    assert_eq!(
+        json["mods"][0]["state"]["mirrorFromArchive"],
+        json!(["Data/a.esp"])
+    );
+    assert_eq!(
+        json["mods"][0]["state"]["nativePlugins"][0]["kind"],
+        json!("query-only")
+    );
     let second = parse_manifest(&json.to_string()).unwrap().manifest;
     assert_eq!(first, second);
+}
+
+#[test]
+fn a_schema_version_spelled_as_a_float_is_its_integer() {
+    // TypeScript's Number.isInteger calls 2.0 an integer, so a writer that
+    // re-serialises through a float type (jq, yaml pipelines, hand edits) is
+    // still a v2 manifest.
+    let mut v = valid();
+    v["schemaVersion"] = json!(2.0);
+    parse(&v).expect("schemaVersion 2.0 is 2");
+}
+
+#[test]
+fn a_v1_manifest_spelled_as_a_float_is_asked_to_rebuild_not_update() {
+    // 1.0 must fall into the same arm as 1, whose advice is "download the
+    // collection's current package", not "update Event Horizon": the
+    // curator's package is the older one here (NS-8-era special case).
+    let mut v = valid();
+    v["schemaVersion"] = json!(1.0);
+    assert_error_mentioning(&v, "was built by an older Event Horizon");
+}
+
+#[test]
+fn the_fomod_ambiguity_fields_survive_the_port() {
+    // NS-8: empty fomodSelections is ambiguous, and only these fields let an
+    // installer tell the three shapes apart. Dropping them at the parse is
+    // the same bug-shape the TypeScript side has paid for twice.
+    let mut v = valid();
+    v["mods"][0]["install"]["emptySelectionVerified"] = json!(true);
+    v["mods"][0]["install"]["readsPluginState"] = json!(["SkyUI_SE.esp"]);
+    v["mods"][1]["install"]["installerUnexamined"] = json!(true);
+    v["mods"][0]["attributes"]["curatorNote"] = json!("@users Open its MCM once");
+    let m = parse(&v).unwrap().manifest;
+    assert_eq!(m.mods[0].install.empty_selection_verified, Some(true));
+    assert_eq!(
+        m.mods[0].install.reads_plugin_state,
+        Some(vec!["SkyUI_SE.esp".to_owned()])
+    );
+    assert_eq!(m.mods[1].install.installer_unexamined, Some(true));
+    assert_eq!(
+        m.mods[0]
+            .attributes
+            .as_ref()
+            .and_then(|a| a.curator_note.as_deref()),
+        Some("@users Open its MCM once")
+    );
+    // And they are written back spelled the way the TS reader reads them.
+    let json = serde_json::to_value(&m).unwrap();
+    assert_eq!(
+        json["mods"][0]["install"]["emptySelectionVerified"],
+        json!(true)
+    );
+    assert_eq!(
+        json["mods"][0]["install"]["readsPluginState"],
+        json!(["SkyUI_SE.esp"])
+    );
+    assert_eq!(
+        json["mods"][1]["install"]["installerUnexamined"],
+        json!(true)
+    );
+    assert_eq!(
+        json["mods"][0]["attributes"]["curatorNote"],
+        json!("@users Open its MCM once")
+    );
+}
+
+#[test]
+fn nothing_says_empty_selection_was_verified_when_it_was_not() {
+    let m = parse(&valid()).unwrap().manifest;
+    assert!(m.mods[0].install.empty_selection_verified.is_none());
+    assert!(m.mods[0].install.reads_plugin_state.is_none());
+    assert!(m.mods[0].install.installer_unexamined.is_none());
 }

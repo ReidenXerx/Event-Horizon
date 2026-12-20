@@ -61,7 +61,9 @@ impl std::error::Error for ParseError {}
 
 impl ParseError {
     fn single(msg: impl Into<String>) -> Self {
-        Self { errors: vec![msg.into()] }
+        Self {
+            errors: vec![msg.into()],
+        }
     }
 }
 
@@ -78,7 +80,18 @@ pub fn parse_manifest(raw: &str) -> Result<ParseOutcome, ParseError> {
     };
 
     // The gate. Wrong here means the rest is uninterpretable.
-    match obj.get("schemaVersion").and_then(Value::as_u64) {
+    // An integer can arrive spelled as a float (`2.0` is `2` to TypeScript's
+    // Number.isInteger) — the same leniency `lightFlagBit` below practices.
+    let version = obj.get("schemaVersion");
+    let integer_spelling = || {
+        version.and_then(Value::as_u64).or_else(|| {
+            version
+                .and_then(Value::as_f64)
+                .filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f <= u64::MAX as f64)
+                .map(|f| f as u64)
+        })
+    };
+    match integer_spelling() {
         Some(SCHEMA_VERSION) => {}
         // Older than this reader, so "update Event Horizon" would be the
         // wrong advice: the curator's newer package is what installs.
@@ -170,7 +183,11 @@ fn present(v: Option<&Value>) -> Option<&Value> {
     }
 }
 
-fn obj_at<'a>(v: Option<&'a Value>, path: &str, e: &mut Vec<String>) -> Option<&'a Map<String, Value>> {
+fn obj_at<'a>(
+    v: Option<&'a Value>,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<&'a Map<String, Value>> {
     match present(v) {
         None => {
             e.push(format!("{path} is required."));
@@ -202,7 +219,12 @@ fn arr_at<'a>(v: Option<&'a Value>, path: &str, e: &mut Vec<String>) -> Option<&
     }
 }
 
-fn req_string(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) -> Option<String> {
+fn req_string(
+    o: &Map<String, Value>,
+    key: &str,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<String> {
     match present(o.get(key)) {
         None => {
             e.push(format!("{path}.{key} is required."));
@@ -211,19 +233,30 @@ fn req_string(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>
         Some(v) => match v.as_str() {
             Some(s) => Some(s.to_owned()),
             None => {
-                e.push(format!("{path}.{key} must be a string, got {}.", describe(v)));
+                e.push(format!(
+                    "{path}.{key} must be a string, got {}.",
+                    describe(v)
+                ));
                 None
             }
         },
     }
 }
 
-fn opt_string(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) -> Option<String> {
+fn opt_string(
+    o: &Map<String, Value>,
+    key: &str,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<String> {
     let v = present(o.get(key))?;
     match v.as_str() {
         Some(s) => Some(s.to_owned()),
         None => {
-            e.push(format!("{path}.{key} must be a string when present, got {}.", describe(v)));
+            e.push(format!(
+                "{path}.{key} must be a string when present, got {}.",
+                describe(v)
+            ));
             None
         }
     }
@@ -238,7 +271,10 @@ fn req_bool(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) 
         Some(v) => match v.as_bool() {
             Some(b) => Some(b),
             None => {
-                e.push(format!("{path}.{key} must be a boolean, got {}.", describe(v)));
+                e.push(format!(
+                    "{path}.{key} must be a boolean, got {}.",
+                    describe(v)
+                ));
                 None
             }
         },
@@ -250,7 +286,10 @@ fn opt_bool(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) 
     match v.as_bool() {
         Some(b) => Some(b),
         None => {
-            e.push(format!("{path}.{key} must be a boolean when present, got {}.", describe(v)));
+            e.push(format!(
+                "{path}.{key} must be a boolean when present, got {}.",
+                describe(v)
+            ));
             None
         }
     }
@@ -265,7 +304,10 @@ fn req_int(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) -
         Some(v) => match v.as_i64() {
             Some(n) => Some(n),
             None => {
-                e.push(format!("{path}.{key} must be an integer, got {}.", describe(v)));
+                e.push(format!(
+                    "{path}.{key} must be an integer, got {}.",
+                    describe(v)
+                ));
                 None
             }
         },
@@ -309,10 +351,17 @@ fn opt_uint(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) 
 /// than normalised: identity comparisons happen in a dozen places and a
 /// silently-normalised value is one of them forgetting.
 fn is_sha256(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn req_sha256(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) -> Option<String> {
+fn req_sha256(
+    o: &Map<String, Value>,
+    key: &str,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<String> {
     let s = req_string(o, key, path, e)?;
     if is_sha256(&s) {
         Some(s)
@@ -324,7 +373,12 @@ fn req_sha256(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>
     }
 }
 
-fn opt_sha256(o: &Map<String, Value>, key: &str, path: &str, e: &mut Vec<String>) -> Option<String> {
+fn opt_sha256(
+    o: &Map<String, Value>,
+    key: &str,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<String> {
     let s = opt_string(o, key, path, e)?;
     if is_sha256(&s) {
         Some(s)
@@ -386,7 +440,10 @@ fn opt_string_array(
 ) -> Option<Vec<String>> {
     let v = present(o.get(key))?;
     let Some(items) = v.as_array() else {
-        e.push(format!("{path}.{key} must be an array when present, got {}.", describe(v)));
+        e.push(format!(
+            "{path}.{key} must be an array when present, got {}.",
+            describe(v)
+        ));
         return None;
     };
     let mut out = Vec::with_capacity(items.len());
@@ -460,10 +517,17 @@ fn validate_game(v: Option<&Value>, e: &mut Vec<String>) -> Option<GameMetadata>
         o,
         "versionPolicy",
         p,
-        &[("exact", GameVersionPolicy::Exact), ("minimum", GameVersionPolicy::Minimum)],
+        &[
+            ("exact", GameVersionPolicy::Exact),
+            ("minimum", GameVersionPolicy::Minimum),
+        ],
         e,
     );
-    Some(GameMetadata { id: id?, version: version?, version_policy: policy? })
+    Some(GameMetadata {
+        id: id?,
+        version: version?,
+        version_policy: policy?,
+    })
 }
 
 fn validate_vortex(v: Option<&Value>, e: &mut Vec<String>) -> Option<VortexMetadata> {
@@ -484,12 +548,15 @@ fn validate_vortex(v: Option<&Value>, e: &mut Vec<String>) -> Option<VortexMetad
     // Optional, and never an error: only a literal `true` means "assumed".
     // Anything else — absent, false, a typo'd type — reads as absent, which
     // is what the TypeScript does.
-    let deployment_method_assumed = (o.get("deploymentMethodAssumed") == Some(&Value::Bool(true))).then_some(true);
+    let deployment_method_assumed =
+        (o.get("deploymentMethodAssumed") == Some(&Value::Bool(true))).then_some(true);
     let items = arr_at(o.get("requiredExtensions"), "vortex.requiredExtensions", e)?;
     let mut exts = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("vortex.requiredExtensions[{i}]");
-        let Some(eo) = obj_at(Some(item), &path, e) else { continue };
+        let Some(eo) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let id = req_string(eo, "id", &path, e);
         let min_version = opt_string(eo, "minVersion", &path, e);
         if let Some(id) = id {
@@ -513,7 +580,9 @@ fn validate_mods(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<EhcollMod
 
     for (i, item) in items.iter().enumerate() {
         let path = format!("mods[{i}]");
-        let Some(mo) = obj_at(Some(item), &path, e) else { continue };
+        let Some(mo) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let compare_key = req_string(mo, "compareKey", &path, e);
         let name = req_string(mo, "name", &path, e);
         let version = opt_string(mo, "version", &path, e);
@@ -536,7 +605,15 @@ fn validate_mods(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<EhcollMod
         else {
             continue;
         };
-        out.push(EhcollMod { compare_key, name, version, install, state, attributes, source });
+        out.push(EhcollMod {
+            compare_key,
+            name,
+            version,
+            install,
+            state,
+            attributes,
+            source,
+        });
     }
     Some(out)
 }
@@ -609,7 +686,9 @@ fn validate_source(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option
             }))
         }
         other => {
-            e.push(format!("{path}.kind must be \"nexus\" or \"external\", got {other:?}."));
+            e.push(format!(
+                "{path}.kind must be \"nexus\" or \"external\", got {other:?}."
+            ));
             None
         }
     }
@@ -624,7 +703,10 @@ fn validate_source(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option
 fn validate_external_url(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option<String> {
     let raw = present(v)?;
     let Some(s) = raw.as_str() else {
-        e.push(format!("{path} must be a string when present, got {}.", describe(raw)));
+        e.push(format!(
+            "{path} must be a string when present, got {}.",
+            describe(raw)
+        ));
         return None;
     };
     let trimmed = s.trim();
@@ -639,13 +721,23 @@ fn validate_external_url(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> 
     }
 }
 
-fn validate_install_spec(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option<ModInstallSpec> {
+fn validate_install_spec(
+    v: Option<&Value>,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<ModInstallSpec> {
     let o = obj_at(v, path, e)?;
-    let steps = arr_at(o.get("fomodSelections"), &format!("{path}.fomodSelections"), e)?;
+    let steps = arr_at(
+        o.get("fomodSelections"),
+        &format!("{path}.fomodSelections"),
+        e,
+    )?;
     let mut fomod_selections = Vec::with_capacity(steps.len());
     for (i, step) in steps.iter().enumerate() {
         let sp = format!("{path}.fomodSelections[{i}]");
-        let Some(so) = obj_at(Some(step), &sp, e) else { continue };
+        let Some(so) = obj_at(Some(step), &sp, e) else {
+            continue;
+        };
         let name = req_string(so, "name", &sp, e);
         let Some(groups_raw) = arr_at(so.get("groups"), &format!("{sp}.groups"), e) else {
             continue;
@@ -653,7 +745,9 @@ fn validate_install_spec(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> 
         let mut groups = Vec::with_capacity(groups_raw.len());
         for (gi, g) in groups_raw.iter().enumerate() {
             let gp = format!("{sp}.groups[{gi}]");
-            let Some(go) = obj_at(Some(g), &gp, e) else { continue };
+            let Some(go) = obj_at(Some(g), &gp, e) else {
+                continue;
+            };
             let gname = req_string(go, "name", &gp, e);
             let Some(choices_raw) = arr_at(go.get("choices"), &format!("{gp}.choices"), e) else {
                 continue;
@@ -661,7 +755,9 @@ fn validate_install_spec(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> 
             let mut choices = Vec::with_capacity(choices_raw.len());
             for (ci, c) in choices_raw.iter().enumerate() {
                 let cp = format!("{gp}.choices[{ci}]");
-                let Some(co) = obj_at(Some(c), &cp, e) else { continue };
+                let Some(co) = obj_at(Some(c), &cp, e) else {
+                    continue;
+                };
                 let cname = req_string(co, "name", &cp, e);
                 let idx = opt_uint(co, "idx", &cp, e);
                 if let Some(name) = cname {
@@ -680,10 +776,17 @@ fn validate_install_spec(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> 
         fomod_selections,
         installer_type: opt_string(o, "installerType", path, e),
         installer_choices_type: opt_string(o, "installerChoicesType", path, e),
+        empty_selection_verified: opt_bool(o, "emptySelectionVerified", path, e),
+        reads_plugin_state: opt_string_array(o, "readsPluginState", path, e),
+        installer_unexamined: opt_bool(o, "installerUnexamined", path, e),
     })
 }
 
-fn validate_install_state(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option<ModInstallState> {
+fn validate_install_state(
+    v: Option<&Value>,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<ModInstallState> {
     let o = obj_at(v, path, e)?;
     let enabled = req_bool(o, "enabled", path, e);
     let install_order = req_int(o, "installOrder", path, e);
@@ -703,7 +806,9 @@ fn validate_install_state(v: Option<&Value>, path: &str, e: &mut Vec<String>) ->
                 let mut files = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let fp = format!("{path}.stagingFiles[{i}]");
-                    let Some(fo) = obj_at(Some(item), &fp, e) else { continue };
+                    let Some(fo) = obj_at(Some(item), &fp, e) else {
+                        continue;
+                    };
                     let fpath = req_string(fo, "path", &fp, e);
                     let size = req_uint(fo, "size", &fp, e);
                     // A `.ehcoll` comes from a stranger, and this path is
@@ -722,7 +827,11 @@ fn validate_install_state(v: Option<&Value>, path: &str, e: &mut Vec<String>) ->
                     }
                     let sha256 = opt_sha256(fo, "sha256", &fp, e);
                     if let (Some(p), Some(s)) = (fpath, size) {
-                        files.push(EhcollStagingFile { path: p, size: s, sha256 });
+                        files.push(EhcollStagingFile {
+                            path: p,
+                            size: s,
+                            sha256,
+                        });
                     }
                 }
                 Some(files)
@@ -731,7 +840,12 @@ fn validate_install_state(v: Option<&Value>, path: &str, e: &mut Vec<String>) ->
     };
 
     let mirror_from_archive = present(o.get("mirrorFromArchive")).and_then(|raw| {
-        validate_mirror_from_archive(raw, staging_files.as_deref(), &format!("{path}.mirrorFromArchive"), e)
+        validate_mirror_from_archive(
+            raw,
+            staging_files.as_deref(),
+            &format!("{path}.mirrorFromArchive"),
+            e,
+        )
     });
     // Read, not validated — deliberately unlike every other field here. This
     // one only informs a warning, so a bad or unfamiliar entry is skipped and
@@ -809,7 +923,10 @@ fn validate_mirror_from_archive(
         match item.as_str() {
             Some(s) => strings.push(s),
             None => {
-                e.push(format!("{path}[{i}] must be a string, got {}.", describe(item)));
+                e.push(format!(
+                    "{path}[{i}] must be a string, got {}.",
+                    describe(item)
+                ));
                 all_strings = false;
             }
         }
@@ -817,8 +934,11 @@ fn validate_mirror_from_archive(
     if !all_strings {
         return None;
     }
-    let listed: std::collections::HashSet<&str> =
-        staging_files.unwrap_or_default().iter().map(|f| f.path.as_str()).collect();
+    let listed: std::collections::HashSet<&str> = staging_files
+        .unwrap_or_default()
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
     let mut out = Vec::with_capacity(strings.len());
     for (i, p) in strings.into_iter().enumerate() {
         if let Some(why) = unsafe_path_reason(p) {
@@ -827,7 +947,9 @@ fn validate_mirror_from_archive(
                  {p:?} was rejected because {why}."
             ));
         } else if !listed.contains(p) {
-            e.push(format!("{path}[{i}] names {p:?}, which is not among this mod's stagingFiles."));
+            e.push(format!(
+                "{path}[{i}] names {p:?}, which is not among this mod's stagingFiles."
+            ));
         } else {
             out.push(p.to_owned());
         }
@@ -843,7 +965,11 @@ fn read_native_plugins(raw: &Value) -> Option<Vec<EhcollNativePlugin>> {
     let mut out = Vec::new();
     for item in items {
         let Some(o) = item.as_object() else { continue };
-        let Some(path) = o.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) else {
+        let Some(path) = o
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|p| !p.is_empty())
+        else {
             continue;
         };
         let extender = match o.get("extender").and_then(Value::as_str) {
@@ -860,7 +986,9 @@ fn read_native_plugins(raw: &Value) -> Option<Vec<EhcollNativePlugin>> {
         };
         // `runtimes` is kept only when EVERY entry is a string, as in TS.
         let runtimes = o.get("runtimes").and_then(Value::as_array).and_then(|rs| {
-            rs.iter().map(|r| r.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
+            rs.iter()
+                .map(|r| r.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
         });
         out.push(EhcollNativePlugin {
             path: path.to_owned(),
@@ -874,16 +1002,24 @@ fn read_native_plugins(raw: &Value) -> Option<Vec<EhcollNativePlugin>> {
     Some(out)
 }
 
-fn validate_ui_attributes(v: Option<&Value>, path: &str, e: &mut Vec<String>) -> Option<ModUiAttributes> {
+fn validate_ui_attributes(
+    v: Option<&Value>,
+    path: &str,
+    e: &mut Vec<String>,
+) -> Option<ModUiAttributes> {
     let raw = present(v)?;
     let Some(o) = raw.as_object() else {
-        e.push(format!("{path}.attributes must be an object when present, got {}.", describe(raw)));
+        e.push(format!(
+            "{path}.attributes must be an object when present, got {}.",
+            describe(raw)
+        ));
         return None;
     };
     let ap = format!("{path}.attributes");
     Some(ModUiAttributes {
         category: opt_string(o, "category", &ap, e),
         description: opt_string(o, "description", &ap, e),
+        curator_note: opt_string(o, "curatorNote", &ap, e),
     })
 }
 
@@ -892,7 +1028,9 @@ fn validate_rules(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<EhcollRu
     let mut out = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("rules[{i}]");
-        let Some(o) = obj_at(Some(item), &path, e) else { continue };
+        let Some(o) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let source = req_string(o, "source", &path, e);
         let rule_type = req_enum(
             o,
@@ -912,7 +1050,13 @@ fn validate_rules(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<EhcollRu
         let comment = opt_string(o, "comment", &path, e);
         let ignored = opt_bool(o, "ignored", &path, e);
         if let (Some(source), Some(rule_type), Some(reference)) = (source, rule_type, reference) {
-            out.push(EhcollRule { source, rule_type, reference, comment, ignored });
+            out.push(EhcollRule {
+                source,
+                rule_type,
+                reference,
+                comment,
+                ignored,
+            });
         }
     }
     Some(out)
@@ -924,14 +1068,20 @@ fn validate_plugins(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollPlug
     let mut order = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("plugins.order[{i}]");
-        let Some(po) = obj_at(Some(item), &path, e) else { continue };
+        let Some(po) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let name = req_string(po, "name", &path, e);
         let enabled = req_bool(po, "enabled", &path, e);
         // Absent means UNKNOWN, never "not light" - treating it as false
         // would clear ESL flags the user legitimately has.
         let light = opt_bool(po, "light", &path, e);
         if let (Some(name), Some(enabled)) = (name, enabled) {
-            order.push(EhcollPluginEntry { name, enabled, light });
+            order.push(EhcollPluginEntry {
+                name,
+                enabled,
+                light,
+            });
         }
     }
     // Carried for the same reason `light` is: a dropped `lightFlagBit` reads
@@ -940,7 +1090,11 @@ fn validate_plugins(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollPlug
     let light_flag_bit = present(o.get("lightFlagBit")).and_then(|b| {
         // JSON has one number type: `256.0` is an integer to TypeScript's
         // `Number.isInteger`, so it must be one here too.
-        let bit = b.as_u64().or_else(|| b.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0).map(|f| f as u64));
+        let bit = b.as_u64().or_else(|| {
+            b.as_f64()
+                .filter(|f| f.fract() == 0.0 && *f >= 0.0)
+                .map(|f| f as u64)
+        });
         match bit {
             Some(n) if n > 0 && n <= 0x8000_0000 && n.is_power_of_two() => Some(n as u32),
             _ => {
@@ -952,35 +1106,58 @@ fn validate_plugins(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollPlug
             }
         }
     });
-    Some(EhcollPlugins { order, light_flag_bit })
+    Some(EhcollPlugins {
+        order,
+        light_flag_bit,
+    })
 }
 
-fn validate_load_order(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<EhcollLoadOrderEntry>> {
+fn validate_load_order(
+    v: Option<&Value>,
+    e: &mut Vec<String>,
+) -> Option<Vec<EhcollLoadOrderEntry>> {
     // Back-filled: absent is valid v1.
-    let Some(raw) = present(v) else { return Some(Vec::new()) };
+    let Some(raw) = present(v) else {
+        return Some(Vec::new());
+    };
     let Some(items) = raw.as_array() else {
-        e.push(format!("loadOrder must be an array, got {}.", describe(raw)));
+        e.push(format!(
+            "loadOrder must be an array, got {}.",
+            describe(raw)
+        ));
         return None;
     };
     let mut out = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("loadOrder[{i}]");
-        let Some(o) = obj_at(Some(item), &path, e) else { continue };
+        let Some(o) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let compare_key = req_string(o, "compareKey", &path, e);
         let pos = req_int(o, "pos", &path, e);
         let enabled = req_bool(o, "enabled", &path, e);
         let locked = opt_bool(o, "locked", &path, e);
         if let (Some(compare_key), Some(pos), Some(enabled)) = (compare_key, pos, enabled) {
-            out.push(EhcollLoadOrderEntry { compare_key, pos, enabled, locked });
+            out.push(EhcollLoadOrderEntry {
+                compare_key,
+                pos,
+                enabled,
+                locked,
+            });
         }
     }
     Some(out)
 }
 
 fn validate_userlist(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollUserlist> {
-    let Some(raw) = present(v) else { return Some(EhcollUserlist::default()) };
+    let Some(raw) = present(v) else {
+        return Some(EhcollUserlist::default());
+    };
     let Some(o) = raw.as_object() else {
-        e.push(format!("userlist must be an object, got {}.", describe(raw)));
+        e.push(format!(
+            "userlist must be an object, got {}.",
+            describe(raw)
+        ));
         return None;
     };
 
@@ -989,8 +1166,12 @@ fn validate_userlist(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollUse
     if let Some(items) = arr_at(o.get("plugins"), "userlist.plugins", e) {
         for (i, item) in items.iter().enumerate() {
             let path = format!("userlist.plugins[{i}]");
-            let Some(po) = obj_at(Some(item), &path, e) else { continue };
-            let Some(name) = req_string(po, "name", &path, e) else { continue };
+            let Some(po) = obj_at(Some(item), &path, e) else {
+                continue;
+            };
+            let Some(name) = req_string(po, "name", &path, e) else {
+                continue;
+            };
             // Matched case-insensitively, so duplicates are too.
             if let Some(prev) = seen_plugins.insert(name.to_lowercase(), i) {
                 e.push(format!(
@@ -1013,15 +1194,22 @@ fn validate_userlist(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollUse
     if let Some(items) = arr_at(o.get("groups"), "userlist.groups", e) {
         for (i, item) in items.iter().enumerate() {
             let path = format!("userlist.groups[{i}]");
-            let Some(go) = obj_at(Some(item), &path, e) else { continue };
-            let Some(name) = req_string(go, "name", &path, e) else { continue };
+            let Some(go) = obj_at(Some(item), &path, e) else {
+                continue;
+            };
+            let Some(name) = req_string(go, "name", &path, e) else {
+                continue;
+            };
             if let Some(prev) = seen_groups.insert(name.to_lowercase(), i) {
                 e.push(format!(
                     "Duplicate userlist group {name:?} at userlist.groups[{i}] and \
                      userlist.groups[{prev}]."
                 ));
             }
-            groups.push(EhcollUserlistGroup { name, after: opt_string_array(go, "after", &path, e) });
+            groups.push(EhcollUserlistGroup {
+                name,
+                after: opt_string_array(go, "after", &path, e),
+            });
         }
     }
 
@@ -1033,13 +1221,20 @@ fn validate_ini_tweaks(v: Option<&Value>, e: &mut Vec<String>) -> Option<Vec<Ehc
     let mut out = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("iniTweaks[{i}]");
-        let Some(o) = obj_at(Some(item), &path, e) else { continue };
+        let Some(o) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let ini = req_string(o, "ini", &path, e);
         let section = req_string(o, "section", &path, e);
         let key = req_string(o, "key", &path, e);
         let value = req_string(o, "value", &path, e);
         if let (Some(ini), Some(section), Some(key), Some(value)) = (ini, section, key, value) {
-            out.push(EhcollIniTweak { ini, section, key, value });
+            out.push(EhcollIniTweak {
+                ini,
+                section,
+                key,
+                value,
+            });
         }
     }
     Some(out)
@@ -1049,14 +1244,19 @@ fn validate_game_ini(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollGam
     // Additive like loadOrder and userlist: absence is not an error.
     let raw = present(v)?;
     let Some(o) = raw.as_object() else {
-        e.push(format!("gameIni must be an object when present, got {}.", describe(raw)));
+        e.push(format!(
+            "gameIni must be an object when present, got {}.",
+            describe(raw)
+        ));
         return None;
     };
     let items = arr_at(o.get("files"), "gameIni.files", e)?;
     let mut files = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("gameIni.files[{i}]");
-        let Some(fo) = obj_at(Some(item), &path, e) else { continue };
+        let Some(fo) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let file_name = req_string(fo, "fileName", &path, e);
         let Some(settings_raw) = arr_at(fo.get("settings"), &format!("{path}.settings"), e) else {
             continue;
@@ -1064,16 +1264,25 @@ fn validate_game_ini(v: Option<&Value>, e: &mut Vec<String>) -> Option<EhcollGam
         let mut settings = Vec::with_capacity(settings_raw.len());
         for (si, s) in settings_raw.iter().enumerate() {
             let sp = format!("{path}.settings[{si}]");
-            let Some(so) = obj_at(Some(s), &sp, e) else { continue };
+            let Some(so) = obj_at(Some(s), &sp, e) else {
+                continue;
+            };
             let section = req_string(so, "section", &sp, e);
             let key = req_string(so, "key", &sp, e);
             let value = req_string(so, "value", &sp, e);
             if let (Some(section), Some(key), Some(value)) = (section, key, value) {
-                settings.push(EhcollGameIniSetting { section, key, value });
+                settings.push(EhcollGameIniSetting {
+                    section,
+                    key,
+                    value,
+                });
             }
         }
         if let Some(file_name) = file_name {
-            files.push(EhcollGameIniFile { file_name, settings });
+            files.push(EhcollGameIniFile {
+                file_name,
+                settings,
+            });
         }
     }
     Some(EhcollGameIni { files })
@@ -1087,7 +1296,9 @@ fn validate_external_dependencies(
     let mut out = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let path = format!("externalDependencies[{i}]");
-        let Some(o) = obj_at(Some(item), &path, e) else { continue };
+        let Some(o) = obj_at(Some(item), &path, e) else {
+            continue;
+        };
         let id = req_string(o, "id", &path, e);
         let name = req_string(o, "name", &path, e);
         let category = req_string(o, "category", &path, e);
@@ -1107,11 +1318,15 @@ fn validate_external_dependencies(
         let instructions = req_string(o, "instructions", &path, e);
         let instructions_url = opt_string(o, "instructionsUrl", &path, e);
 
-        let Some(files_raw) = arr_at(o.get("files"), &format!("{path}.files"), e) else { continue };
+        let Some(files_raw) = arr_at(o.get("files"), &format!("{path}.files"), e) else {
+            continue;
+        };
         let mut files = Vec::with_capacity(files_raw.len());
         for (fi, f) in files_raw.iter().enumerate() {
             let fp = format!("{path}.files[{fi}]");
-            let Some(fo) = obj_at(Some(f), &fp, e) else { continue };
+            let Some(fo) = obj_at(Some(f), &fp, e) else {
+                continue;
+            };
             let rel_path = req_string(fo, "relPath", &fp, e);
             let sha256 = req_sha256(fo, "sha256", &fp, e);
             if let (Some(rel_path), Some(sha256)) = (rel_path, sha256) {
@@ -1119,8 +1334,14 @@ fn validate_external_dependencies(
             }
         }
 
-        if let (Some(id), Some(name), Some(category), Some(version), Some(destination), Some(instructions)) =
-            (id, name, category, version, destination, instructions)
+        if let (
+            Some(id),
+            Some(name),
+            Some(category),
+            Some(version),
+            Some(destination),
+            Some(instructions),
+        ) = (id, name, category, version, destination, instructions)
         {
             out.push(EhcollExternalDependency {
                 id,
@@ -1167,7 +1388,10 @@ fn group_in_order(pairs: Vec<(String, String)>) -> Vec<(String, Vec<String>)> {
 }
 
 fn quoted_list(keys: &[String]) -> String {
-    keys.iter().map(|k| format!("\"{k}\"")).collect::<Vec<_>>().join(", ")
+    keys.iter()
+        .map(|k| format!("\"{k}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn short(hash: &str) -> String {
@@ -1257,8 +1481,12 @@ fn cross_reference_validate(m: &EhcollManifest) -> Vec<String> {
     // validated: they intentionally reach outside the collection to vanilla
     // masters and common community plugins, which is the only way LOOT rules
     // work in practice.
-    let collection_plugins: std::collections::HashSet<String> =
-        m.plugins.order.iter().map(|p| p.name.to_lowercase()).collect();
+    let collection_plugins: std::collections::HashSet<String> = m
+        .plugins
+        .order
+        .iter()
+        .map(|p| p.name.to_lowercase())
+        .collect();
     for (i, entry) in m.userlist.plugins.iter().enumerate() {
         if !collection_plugins.contains(&entry.name.to_lowercase()) {
             warnings.push(format!(
@@ -1272,8 +1500,12 @@ fn cross_reference_validate(m: &EhcollManifest) -> Vec<String> {
 
     // Group rules pointing at a group not defined here are tolerated: the
     // user's local userlist may carry the missing definition.
-    let group_names: std::collections::HashSet<String> =
-        m.userlist.groups.iter().map(|g| g.name.to_lowercase()).collect();
+    let group_names: std::collections::HashSet<String> = m
+        .userlist
+        .groups
+        .iter()
+        .map(|g| g.name.to_lowercase())
+        .collect();
     for (i, group) in m.userlist.groups.iter().enumerate() {
         let Some(after) = &group.after else { continue };
         for (j, reference) in after.iter().enumerate() {

@@ -78,7 +78,10 @@ pub struct Store {
 
 impl Store {
     pub fn new(instance_dir: &Path) -> Self {
-        Self { record: instance_dir.join("deployment.json"), journal: instance_dir.join("deployment.journal") }
+        Self {
+            record: instance_dir.join("deployment.json"),
+            journal: instance_dir.join("deployment.journal"),
+        }
     }
 
     /// True when a run stopped before finishing.
@@ -90,8 +93,8 @@ impl Store {
     pub fn load(&self) -> Result<Record, ApplyError> {
         let mut record = match fs::read_to_string(&self.record) {
             Ok(text) => {
-                let r: Record =
-                    serde_json::from_str(&text).map_err(|e| ApplyError::Record(self.record.clone(), e.to_string()))?;
+                let r: Record = serde_json::from_str(&text)
+                    .map_err(|e| ApplyError::Record(self.record.clone(), e.to_string()))?;
                 if r.format != RECORD_FORMAT {
                     return Err(ApplyError::Record(
                         self.record.clone(),
@@ -100,14 +103,19 @@ impl Store {
                 }
                 r
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Record { format: RECORD_FORMAT, ..Record::default() },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Record {
+                format: RECORD_FORMAT,
+                ..Record::default()
+            },
             Err(e) => return Err(ApplyError::Io(self.record.clone(), e)),
         };
         if let Ok(f) = File::open(&self.journal) {
             for line in BufReader::new(f).lines() {
                 let line = line.map_err(|e| ApplyError::Io(self.journal.clone(), e))?;
                 // A line cut off by the crash itself names nothing complete.
-                let Ok(entry) = serde_json::from_str::<Entry>(&line) else { continue };
+                let Ok(entry) = serde_json::from_str::<Entry>(&line) else {
+                    continue;
+                };
                 fold(&mut record, entry);
             }
         }
@@ -117,8 +125,12 @@ impl Store {
     fn append(&self, journal: &mut File, entry: &Entry) -> Result<(), ApplyError> {
         let mut line = serde_json::to_string(entry).expect("journal entries serialise");
         line.push('\n');
-        journal.write_all(line.as_bytes()).map_err(|e| ApplyError::Io(self.journal.clone(), e))?;
-        journal.flush().map_err(|e| ApplyError::Io(self.journal.clone(), e))
+        journal
+            .write_all(line.as_bytes())
+            .map_err(|e| ApplyError::Io(self.journal.clone(), e))?;
+        journal
+            .flush()
+            .map_err(|e| ApplyError::Io(self.journal.clone(), e))
     }
 
     /// Replace the record with `record` — removing it when nothing is left
@@ -146,7 +158,9 @@ impl Store {
         let tmp = self.record.with_extension("json.eh-part");
         let text = serde_json::to_string_pretty(record).expect("record serialises") + "\n";
         fs::write(&tmp, text).map_err(|e| ApplyError::Io(tmp.clone(), e))?;
-        File::open(&tmp).and_then(|f| f.sync_all()).map_err(|e| ApplyError::Io(tmp.clone(), e))?;
+        File::open(&tmp)
+            .and_then(|f| f.sync_all())
+            .map_err(|e| ApplyError::Io(tmp.clone(), e))?;
         fs::rename(&tmp, &self.record).map_err(|e| ApplyError::Io(self.record.clone(), e))?;
         let _ = fs::remove_file(&self.journal);
         Ok(())
@@ -156,11 +170,17 @@ impl Store {
 fn fold(record: &mut Record, entry: Entry) {
     match entry {
         Entry::Link(f) => {
-            record.files.retain(|x| !x.path.eq_ignore_ascii_case(&f.path));
+            record
+                .files
+                .retain(|x| !x.path.eq_ignore_ascii_case(&f.path));
             record.files.push(f);
         }
         Entry::Backup(b) => {
-            if !record.backups.iter().any(|x| x.path.eq_ignore_ascii_case(&b.path)) {
+            if !record
+                .backups
+                .iter()
+                .any(|x| x.path.eq_ignore_ascii_case(&b.path))
+            {
                 record.backups.push(b);
             }
         }
@@ -192,16 +212,27 @@ pub enum ApplyError {
     NotClear,
     /// A backup already sits where this one would go. Neither file was
     /// touched; the deployment stopped here and can be continued.
-    BackupExists { original: PathBuf, backup: PathBuf },
+    BackupExists {
+        original: PathBuf,
+        backup: PathBuf,
+    },
 }
 
 impl fmt::Display for ApplyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(p, e) => write!(f, "{}: {e}", p.display()),
-            Self::Record(p, why) => write!(f, "the deployment record {} cannot be read: {why}", p.display()),
+            Self::Record(p, why) => write!(
+                f,
+                "the deployment record {} cannot be read: {why}",
+                p.display()
+            ),
             Self::MissingSource(p) => {
-                write!(f, "{} is missing from staging; run `eh install` again. Nothing was changed.", p.display())
+                write!(
+                    f,
+                    "{} is missing from staging; run `eh install` again. Nothing was changed.",
+                    p.display()
+                )
             }
             Self::NotClear => {
                 write!(f, "pre-flight found problems; run `eh deploy --dry-run` to see them. Nothing was changed.")
@@ -222,7 +253,10 @@ impl std::error::Error for ApplyError {}
 /// Where a link waits before taking its final name. Fixed, so a run after
 /// a crash knows exactly what to clear away.
 pub(crate) fn temp_name(dest: &Path) -> PathBuf {
-    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     dest.with_file_name(format!(".{name}.eh-tmp"))
 }
 
@@ -238,7 +272,10 @@ pub(crate) fn identity(_meta: &fs::Metadata) -> (u64, u64) {
 }
 
 fn rel(game_dir: &Path, p: &Path) -> String {
-    p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/")
+    p.strip_prefix(game_dir)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 /// Files in `record` that are still ours: same path, same link identity.
@@ -270,7 +307,8 @@ pub fn apply(
     // Every source first: a missing one stops the run before anything moves.
     let mut sources = BTreeMap::new();
     for p in &check.placed {
-        let meta = fs::metadata(&p.source).map_err(|_| ApplyError::MissingSource(p.source.clone()))?;
+        let meta = fs::symlink_metadata(&p.source)
+            .map_err(|_| ApplyError::MissingSource(p.source.clone()))?;
         if !meta.is_file() {
             return Err(ApplyError::MissingSource(p.source.clone()));
         }
@@ -296,7 +334,13 @@ pub fn apply(
         let (dev, ino) = identity(source);
         let dest = &p.dest;
         let mod_key = plan.files[p.file].mod_key.clone();
-        let link = DeployedFile { path: rel(game_dir, dest), mod_key, dev, ino, size: source.len() };
+        let link = DeployedFile {
+            path: rel(game_dir, dest),
+            mod_key,
+            dev,
+            ino,
+            size: source.len(),
+        };
 
         match fs::symlink_metadata(dest) {
             // Already this exact link: nothing to do but make sure it is recorded.
@@ -316,13 +360,23 @@ pub fn apply(
                 let stored_rel = rel(game_dir, dest);
                 let stored = backups_root.join(&stored_rel);
                 if fs::symlink_metadata(&stored).is_ok() {
-                    return Err(ApplyError::BackupExists { original: dest.clone(), backup: stored });
+                    return Err(ApplyError::BackupExists {
+                        original: dest.clone(),
+                        backup: stored,
+                    });
                 }
-                let (sha, _) = eh_identity::sha256_file(dest, None).map_err(|e| ApplyError::Io(dest.clone(), e))?;
-                let entry = BackupEntry { path: stored_rel.clone(), stored: stored_rel, sha256: sha, size: meta.len() };
+                let (sha, _) = eh_identity::sha256_file(dest, None)
+                    .map_err(|e| ApplyError::Io(dest.clone(), e))?;
+                let entry = BackupEntry {
+                    path: stored_rel.clone(),
+                    stored: stored_rel,
+                    sha256: sha,
+                    size: meta.len(),
+                };
                 store.append(&mut journal, &Entry::Backup(entry.clone()))?;
                 if let Some(parent) = stored.parent() {
-                    fs::create_dir_all(parent).map_err(|e| ApplyError::Io(parent.to_path_buf(), e))?;
+                    fs::create_dir_all(parent)
+                        .map_err(|e| ApplyError::Io(parent.to_path_buf(), e))?;
                 }
                 fs::rename(dest, &stored).map_err(|e| ApplyError::Io(dest.clone(), e))?;
                 fold(&mut record, Entry::Backup(entry));
@@ -342,7 +396,9 @@ pub fn apply(
             at = dir.parent();
         }
         for dir in missing.into_iter().rev() {
-            let entry = Entry::Mkdir { path: rel(game_dir, dir) };
+            let entry = Entry::Mkdir {
+                path: rel(game_dir, dir),
+            };
             store.append(&mut journal, &entry)?;
             fs::create_dir(dir).map_err(|e| ApplyError::Io(dir.to_path_buf(), e))?;
             fold(&mut record, entry);
@@ -358,7 +414,9 @@ pub fn apply(
         done.linked += 1;
         task.advance(1);
     }
-    journal.sync_all().map_err(|e| ApplyError::Io(store.journal.clone(), e))?;
+    journal
+        .sync_all()
+        .map_err(|e| ApplyError::Io(store.journal.clone(), e))?;
     drop(journal);
     record.format = RECORD_FORMAT;
     store.finish(&record)?;

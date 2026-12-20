@@ -33,9 +33,21 @@ fn package(dir: &Path, with_second: bool) -> PathBuf {
                        "stagingFiles": files.iter().map(|(p, b)| json!({ "path": p, "size": b.len(), "sha256": sha(b) })).collect::<Vec<_>>() }
         }));
     };
-    add(&"a1".repeat(32), "Cleaned Masters", 0, "", &[("Dawnguard.esm", b"cleaned"), ("textures/x.dds", b"tex")]);
+    add(
+        &"a1".repeat(32),
+        "Cleaned Masters",
+        0,
+        "",
+        &[("Dawnguard.esm", b"cleaned"), ("textures/x.dds", b"tex")],
+    );
     if with_second {
-        add(&"b2".repeat(32), "Engine Fix", 1, "dinput", &[("d3dx9_42.dll", b"dll")]);
+        add(
+            &"b2".repeat(32),
+            "Engine Fix",
+            1,
+            "dinput",
+            &[("d3dx9_42.dll", b"dll")],
+        );
     }
     m["mods"] = json!(mods);
     m["rules"] = json!([]);
@@ -69,23 +81,47 @@ fn an_installed_collection_deploys_as_hardlinks_with_the_original_backed_up() {
     let lib = Library::open(dir.path().join("eh")).unwrap();
     let mut inst = create_instance(
         &lib,
-        InstanceConfig::new(InstanceId::new("poc").unwrap(), ehcoll::SupportedGameId::Skyrimse, game.clone()),
+        InstanceConfig::new(
+            InstanceId::new("poc").unwrap(),
+            ehcoll::SupportedGameId::Skyrimse,
+            game.clone(),
+        ),
     )
     .unwrap();
     let pkg = package(dir.path(), true);
 
     install_package(None, &lib, &mut inst, &pkg, &task()).unwrap();
     let d = deploy(&inst, &task()).unwrap();
-    assert_eq!((d.applied.linked, d.applied.backed_up, d.pruned.removed), (3, 1, 0));
+    assert_eq!(
+        (d.applied.linked, d.applied.backed_up, d.pruned.removed),
+        (3, 1, 0)
+    );
 
     let key = format!("external:{}", "a1".repeat(32));
     let staged = inst.staging_dir_for(&key).join("Dawnguard.esm");
-    assert_eq!(fs::metadata(game.join("Data/Dawnguard.esm")).unwrap().ino(), fs::metadata(&staged).unwrap().ino());
-    assert_eq!(fs::read(game.join("d3dx9_42.dll")).unwrap(), b"dll", "a dinput mod lands in the game folder");
-    assert_eq!(fs::read(inst.staging_root().join(".eh-backups/Data/Dawnguard.esm")).unwrap(), b"vanilla");
+    assert_eq!(
+        fs::metadata(game.join("Data/Dawnguard.esm")).unwrap().ino(),
+        fs::metadata(&staged).unwrap().ino()
+    );
+    assert_eq!(
+        fs::read(game.join("d3dx9_42.dll")).unwrap(),
+        b"dll",
+        "a dinput mod lands in the game folder"
+    );
+    assert_eq!(
+        fs::read(inst.staging_root().join(".eh-backups/Data/Dawnguard.esm")).unwrap(),
+        b"vanilla"
+    );
 
     let again = deploy(&inst, &task()).unwrap();
-    assert_eq!((again.applied.linked, again.applied.already_in_place, again.applied.backed_up), (0, 3, 0));
+    assert_eq!(
+        (
+            again.applied.linked,
+            again.applied.already_in_place,
+            again.applied.backed_up
+        ),
+        (0, 3, 0)
+    );
 
     // A later revision drops the second mod: its file is taken out again,
     // and nothing else moves.
@@ -94,16 +130,30 @@ fn an_installed_collection_deploys_as_hardlinks_with_the_original_backed_up() {
     let pkg2 = package(&smaller, false);
     install_package(None, &lib, &mut inst, &pkg2, &task()).unwrap();
     let d = deploy(&inst, &task()).unwrap();
-    assert_eq!((d.applied.linked, d.pruned.removed, d.pruned.restored), (0, 1, 0));
+    assert_eq!(
+        (d.applied.linked, d.pruned.removed, d.pruned.restored),
+        (0, 1, 0)
+    );
     assert!(!game.join("d3dx9_42.dll").exists());
-    assert_eq!(fs::read(game.join("Data/Dawnguard.esm")).unwrap(), b"cleaned", "still deployed");
+    assert_eq!(
+        fs::read(game.join("Data/Dawnguard.esm")).unwrap(),
+        b"cleaned",
+        "still deployed"
+    );
 
     // Purge: everything out, the vanilla master back, our folders gone.
     let p = eh_engine::purge(&inst).unwrap();
-    assert_eq!((p.removed, p.restored), (2, 1));
-    assert_eq!(fs::read(game.join("Data/Dawnguard.esm")).unwrap(), b"vanilla");
+    assert_eq!((p.files.removed, p.files.restored), (2, 1));
+    assert_eq!(
+        fs::read(game.join("Data/Dawnguard.esm")).unwrap(),
+        b"vanilla"
+    );
     assert!(!game.join("Data/textures").exists());
-    let left: Vec<_> = fs::read_dir(&game).unwrap().flatten().map(|e| e.file_name()).collect();
+    let left: Vec<_> = fs::read_dir(&game)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
     assert_eq!(left.len(), 2, "SkyrimSE.exe and Data, as before: {left:?}");
 }
 
@@ -116,7 +166,11 @@ fn deploying_before_everything_is_staged_is_refused() {
     let lib = Library::open(dir.path().join("eh")).unwrap();
     let mut inst = create_instance(
         &lib,
-        InstanceConfig::new(InstanceId::new("poc").unwrap(), ehcoll::SupportedGameId::Skyrimse, game.clone()),
+        InstanceConfig::new(
+            InstanceId::new("poc").unwrap(),
+            ehcoll::SupportedGameId::Skyrimse,
+            game.clone(),
+        ),
     )
     .unwrap();
     install_package(None, &lib, &mut inst, &package(dir.path(), true), &task()).unwrap();
@@ -136,7 +190,11 @@ fn verify_finds_an_in_place_edit_and_fix_install_deploy_repairs_it() {
     let lib = Library::open(dir.path().join("eh")).unwrap();
     let mut inst = create_instance(
         &lib,
-        InstanceConfig::new(InstanceId::new("poc").unwrap(), ehcoll::SupportedGameId::Skyrimse, game.clone()),
+        InstanceConfig::new(
+            InstanceId::new("poc").unwrap(),
+            ehcoll::SupportedGameId::Skyrimse,
+            game.clone(),
+        ),
     )
     .unwrap();
     let pkg = package(dir.path(), true);
@@ -148,10 +206,19 @@ fn verify_finds_an_in_place_edit_and_fix_install_deploy_repairs_it() {
 
     deploy(&inst, &task()).unwrap();
     let r = eh_engine::verify(&inst, false, &task()).unwrap();
-    assert!(r.verified.deployment && r.verified.is_clean(), "{:?}", r.verified.findings);
+    assert!(
+        r.verified.deployment && r.verified.is_clean(),
+        "{:?}",
+        r.verified.findings
+    );
 
     // A tool saves over the deployed master in place.
-    fs::OpenOptions::new().write(true).open(game.join("Data/Dawnguard.esm")).unwrap().write_all(b"CLEANED").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(game.join("Data/Dawnguard.esm"))
+        .unwrap()
+        .write_all(b"CLEANED")
+        .unwrap();
     let r = eh_engine::verify(&inst, false, &task()).unwrap();
     let key = format!("external:{}", "a1".repeat(32));
     assert_eq!(r.restage, std::slice::from_ref(&key));
@@ -161,6 +228,12 @@ fn verify_finds_an_in_place_edit_and_fix_install_deploy_repairs_it() {
     let report = install_package(None, &lib, &mut inst, &pkg, &task()).unwrap();
     assert_eq!(report.staged, ["Cleaned Masters"]);
     deploy(&inst, &task()).unwrap();
-    assert_eq!(fs::read(game.join("Data/Dawnguard.esm")).unwrap(), b"cleaned");
-    assert!(eh_engine::verify(&inst, false, &task()).unwrap().verified.is_clean());
+    assert_eq!(
+        fs::read(game.join("Data/Dawnguard.esm")).unwrap(),
+        b"cleaned"
+    );
+    assert!(eh_engine::verify(&inst, false, &task())
+        .unwrap()
+        .verified
+        .is_clean());
 }

@@ -41,12 +41,22 @@ pub enum PurgeError {
     Apply(crate::apply::ApplyError),
     Io(PathBuf, std::io::Error),
     /// Nothing was changed.
-    BackupMissing { original: PathBuf, backup: PathBuf },
+    BackupMissing {
+        original: PathBuf,
+        backup: PathBuf,
+    },
     /// Nothing was changed.
-    BackupDamaged { backup: PathBuf, expected: String, got: String },
+    BackupDamaged {
+        backup: PathBuf,
+        expected: String,
+        got: String,
+    },
     /// A file that is not ours now sits where a backup goes back. Nothing
     /// was changed.
-    RestoreBlocked { original: PathBuf, backup: PathBuf },
+    RestoreBlocked {
+        original: PathBuf,
+        backup: PathBuf,
+    },
 }
 
 impl fmt::Display for PurgeError {
@@ -95,17 +105,36 @@ pub fn purge(store: &Store, game_dir: &Path, backups_root: &Path) -> Result<Purg
 
 /// Take out only what `keep` (paths relative to the game folder, as the new
 /// plan places them) no longer has — the second half of a redeploy.
-pub fn prune(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet<String>) -> Result<Purged, PurgeError> {
+pub fn prune(
+    store: &Store,
+    game_dir: &Path,
+    backups_root: &Path,
+    keep: &BTreeSet<String>,
+) -> Result<Purged, PurgeError> {
     take_out(store, game_dir, backups_root, keep)
 }
 
-fn take_out(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet<String>) -> Result<Purged, PurgeError> {
+fn take_out(
+    store: &Store,
+    game_dir: &Path,
+    backups_root: &Path,
+    keep: &BTreeSet<String>,
+) -> Result<Purged, PurgeError> {
     let record = store.load()?;
     let kept = |path: &str| keep.iter().any(|k| k.eq_ignore_ascii_case(path));
     let is_ours = |path: &Path| {
-        let rel = path.strip_prefix(game_dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
-        let Ok(meta) = fs::symlink_metadata(path) else { return false };
-        record.files.iter().any(|f| f.path == rel && identity(&meta) == (f.dev, f.ino))
+        let rel = path
+            .strip_prefix(game_dir)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        record
+            .files
+            .iter()
+            .any(|f| f.path == rel && identity(&meta) == (f.dev, f.ino))
     };
 
     // 1. Check every backup that would go back, before touching anything.
@@ -115,9 +144,14 @@ fn take_out(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet
         let backup = backups_root.join(&b.stored);
         match fs::symlink_metadata(&backup) {
             Ok(_) => {
-                let (got, _) = eh_identity::sha256_file(&backup, None).map_err(|e| PurgeError::Io(backup.clone(), e))?;
+                let (got, _) = eh_identity::sha256_file(&backup, None)
+                    .map_err(|e| PurgeError::Io(backup.clone(), e))?;
                 if got != b.sha256 {
-                    return Err(PurgeError::BackupDamaged { backup, expected: b.sha256.clone(), got });
+                    return Err(PurgeError::BackupDamaged {
+                        backup,
+                        expected: b.sha256.clone(),
+                        got,
+                    });
                 }
                 if fs::symlink_metadata(&original).is_ok() && !is_ours(&original) {
                     return Err(PurgeError::RestoreBlocked { original, backup });
@@ -128,7 +162,9 @@ fn take_out(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet
                 // Already moved back by an earlier, interrupted purge?
                 let back = fs::symlink_metadata(&original).is_ok()
                     && !is_ours(&original)
-                    && eh_identity::sha256_file(&original, None).map(|(h, _)| h == b.sha256).unwrap_or(false);
+                    && eh_identity::sha256_file(&original, None)
+                        .map(|(h, _)| h == b.sha256)
+                        .unwrap_or(false);
                 if !back {
                     return Err(PurgeError::BackupMissing { original, backup });
                 }
@@ -138,7 +174,10 @@ fn take_out(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet
 
     // 2. Our links out — only while they are still ours.
     let mut out = Purged::default();
-    let mut remaining = Record { format: record.format, ..Record::default() };
+    let mut remaining = Record {
+        format: record.format,
+        ..Record::default()
+    };
     for f in &record.files {
         let path = game_dir.join(&f.path);
         let _ = fs::remove_file(temp_name(&path));
@@ -167,13 +206,25 @@ fn take_out(store: &Store, game_dir: &Path, backups_root: &Path, keep: &BTreeSet
         remove_empty_parents(&backup, backups_root);
         out.restored += 1;
     }
-    remaining.backups = record.backups.iter().filter(|b| kept(&b.path)).cloned().collect();
+    remaining.backups = record
+        .backups
+        .iter()
+        .filter(|b| kept(&b.path))
+        .cloned()
+        .collect();
 
     // 4. Folders we made, deepest first, if nothing else lives in them now.
-    let still_needed: Vec<String> = remaining.files.iter().map(|f| f.path.to_lowercase()).collect();
+    let still_needed: Vec<String> = remaining
+        .files
+        .iter()
+        .map(|f| f.path.to_lowercase())
+        .collect();
     for dir in record.created_dirs.iter().rev() {
         let lower = dir.to_lowercase();
-        if still_needed.iter().any(|p| p.starts_with(&format!("{lower}/"))) {
+        if still_needed
+            .iter()
+            .any(|p| p.starts_with(&format!("{lower}/")))
+        {
             remaining.created_dirs.insert(0, dir.clone());
             continue;
         }
