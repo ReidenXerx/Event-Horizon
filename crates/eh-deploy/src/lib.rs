@@ -33,10 +33,16 @@ pub mod preflight;
 pub mod purge;
 pub mod verify;
 
-pub use purge::{prune, purge, PurgeError, Purged};
+pub use purge::{prune, purge, purge_preview, PurgeError, PurgePreview, Purged};
 pub use verify::{verify_deployment, verify_staging, Expected, Finding, FindingKind, Verified};
 
-pub use apply::{apply, ours, Applied, ApplyError, BackupEntry, DeployedFile, Record, Store, RECORD_FORMAT};
+pub use apply::{
+    apply, ours, Applied, ApplyError, BackupEntry, DeployedFile, Record, Store, RECORD_FORMAT,
+};
 
-pub use plan::{plan, target_of, Conflict, DeployPlan, PlanError, PlannedFile, Target, UnresolvedRule};
-pub use preflight::{game_executable, locate, preflight, Blocker, Layout, Placed, Preflight, ToBackUp};
+pub use plan::{
+    plan, target_of, Conflict, DeployPlan, PlanError, PlannedFile, Target, UnresolvedRule,
+};
+pub use preflight::{
+    game_executable, locate, preflight, Blocker, Layout, Placed, Preflight, ToBackUp,
+};

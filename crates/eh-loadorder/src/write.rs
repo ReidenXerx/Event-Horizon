@@ -75,18 +75,30 @@ pub fn render(game: SupportedGameId, lines: &[Line]) -> Result<Rendered, RenderE
             continue;
         }
         let name = &line.name;
-        let unwritable = |why: String| RenderError::Unwritable { plugin: name.clone(), why };
+        let unwritable = |why: String| RenderError::Unwritable {
+            plugin: name.clone(),
+            why,
+        };
         if let Some(c) = name.chars().find(|c| c.is_control()) {
-            return Err(unwritable(format!("it holds the control character U+{:04X}", c as u32)));
+            return Err(unwritable(format!(
+                "it holds the control character U+{:04X}",
+                c as u32
+            )));
         }
         if name.trim() != name {
-            return Err(unwritable("it begins or ends with whitespace, which readers trim".into()));
+            return Err(unwritable(
+                "it begins or ends with whitespace, which readers trim".into(),
+            ));
         }
         if name.starts_with('#') || name.starts_with('*') {
-            return Err(unwritable(format!("a line starting with {:?} means something else", &name[..1])));
+            return Err(unwritable(format!(
+                "a line starting with {:?} means something else",
+                &name[..1]
+            )));
         }
-        let encoded = crate::cp1252::encode(name)
-            .map_err(|c| unwritable(format!("U+{:04X} {c:?} has no Windows-1252 byte", c as u32)))?;
+        let encoded = crate::cp1252::encode(name).map_err(|c| {
+            unwritable(format!("U+{:04X} {c:?} has no Windows-1252 byte", c as u32))
+        })?;
         if !name.is_ascii() {
             non_ascii.push(name.clone());
         }
@@ -126,7 +138,10 @@ pub enum WriteError {
     Record(PathBuf, String),
     /// This instance already wrote a `plugins.txt` somewhere else (the prefix
     /// changed); that one has to be put back first.
-    Elsewhere { recorded: PathBuf, now: PathBuf },
+    Elsewhere {
+        recorded: PathBuf,
+        now: PathBuf,
+    },
     /// The kept original is gone or not what was kept. Nothing was changed.
     OriginalMissing(PathBuf),
     OriginalDamaged(PathBuf),
@@ -196,14 +211,23 @@ pub fn has_written(state_dir: &Path) -> bool {
 }
 
 /// Write `bytes` to `path`, keeping what was there on the first write.
-pub fn write_plugins_txt(path: &Path, bytes: &[u8], state_dir: &Path) -> Result<Written, WriteError> {
+pub fn write_plugins_txt(
+    path: &Path,
+    bytes: &[u8],
+    state_dir: &Path,
+) -> Result<Written, WriteError> {
     let record_path = state_dir.join(RECORD);
     let current = read_opt(path)?;
     let new_sha = sha(bytes);
     let mut kept_original = false;
     let mut set_aside = None;
     let mut record = match load(&record_path)? {
-        Some(r) if r.path != path => return Err(WriteError::Elsewhere { recorded: r.path, now: path.to_owned() }),
+        Some(r) if r.path != path => {
+            return Err(WriteError::Elsewhere {
+                recorded: r.path,
+                now: path.to_owned(),
+            })
+        }
         Some(r) => {
             if let Some(c) = &current {
                 let s = sha(c);
@@ -220,7 +244,10 @@ pub fn write_plugins_txt(path: &Path, bytes: &[u8], state_dir: &Path) -> Result<
                 Some(c) => {
                     write_atomic(&state_dir.join(ORIGINAL), c)?;
                     kept_original = true;
-                    Some(Kept { sha256: sha(c), size: c.len() as u64 })
+                    Some(Kept {
+                        sha256: sha(c),
+                        size: c.len() as u64,
+                    })
                 }
                 None => None,
             };
@@ -230,7 +257,13 @@ pub fn write_plugins_txt(path: &Path, bytes: &[u8], state_dir: &Path) -> Result<
                 created_dirs.insert(0, d.to_owned());
                 dir = d.parent();
             }
-            Record { format: RECORD_FORMAT, path: path.to_owned(), original, written: Vec::new(), created_dirs }
+            Record {
+                format: RECORD_FORMAT,
+                path: path.to_owned(),
+                original,
+                written: Vec::new(),
+                created_dirs,
+            }
         }
     };
     let unchanged = current.as_deref().is_some_and(|c| c == bytes);
@@ -247,14 +280,70 @@ pub fn write_plugins_txt(path: &Path, bytes: &[u8], state_dir: &Path) -> Result<
         }
         write_atomic(path, bytes)?;
     }
-    Ok(Written { path: path.to_owned(), unchanged, kept_original, set_aside })
+    Ok(Written {
+        path: path.to_owned(),
+        unchanged,
+        kept_original,
+        set_aside,
+    })
+}
+
+/// What putting the original back would do if it ran now, seen without
+/// changing anything. The same kept-original check [`restore_plugins_txt`]
+/// refuses on, so a preview cannot promise what the run would not do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRestore {
+    pub path: PathBuf,
+    pub would: RestoreAction,
+    /// Why the restore would refuse instead: the kept original is missing,
+    /// unreadable, or no longer the file that was kept. Nothing would move.
+    pub blocked: Option<String>,
+}
+
+/// [`pending_restore`] for a shell: the read-only half of
+/// [`restore_plugins_txt`].
+pub fn pending_restore(state_dir: &Path) -> Result<Option<PendingRestore>, WriteError> {
+    let Some(record) = load(&state_dir.join(RECORD))? else {
+        return Ok(None);
+    };
+    let original_path = state_dir.join(ORIGINAL);
+    let mut blocked = None;
+    let mut original = None;
+    if let Some(kept) = &record.original {
+        match fs::read(&original_path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                blocked = Some(WriteError::OriginalMissing(original_path.clone()).to_string())
+            }
+            Err(e) => blocked = Some(WriteError::Io(original_path.clone(), e).to_string()),
+            Ok(bytes) => {
+                if bytes.len() as u64 != kept.size || sha(&bytes) != kept.sha256 {
+                    blocked = Some(WriteError::OriginalDamaged(original_path.clone()).to_string());
+                } else {
+                    original = Some(bytes);
+                }
+            }
+        }
+    }
+    let current = read_opt(&record.path)?;
+    let would = match (&original, &current) {
+        (Some(o), Some(c)) if o == c => RestoreAction::AlreadyOriginal,
+        (Some(_), _) => RestoreAction::PutBack,
+        _ => RestoreAction::Removed,
+    };
+    Ok(Some(PendingRestore {
+        path: record.path,
+        would,
+        blocked,
+    }))
 }
 
 /// Put back the `plugins.txt` that was there before the first write.
 /// `None` when this instance never wrote one. Running it twice is harmless.
 pub fn restore_plugins_txt(state_dir: &Path) -> Result<Option<Restored>, WriteError> {
     let record_path = state_dir.join(RECORD);
-    let Some(record) = load(&record_path)? else { return Ok(None) };
+    let Some(record) = load(&record_path)? else {
+        return Ok(None);
+    };
     let path = &record.path;
     // The kept original is checked before anything changes.
     let original_path = state_dir.join(ORIGINAL);
@@ -316,7 +405,12 @@ pub fn restore_plugins_txt(state_dir: &Path) -> Result<Option<Restored>, WriteEr
     if kept_aside.is_empty() {
         let _ = fs::remove_dir(state_dir);
     }
-    Ok(Some(Restored { path: path.clone(), action, set_aside, kept_aside }))
+    Ok(Some(Restored {
+        path: path.clone(),
+        action,
+        set_aside,
+        kept_aside,
+    }))
 }
 
 fn load(record_path: &Path) -> Result<Option<Record>, WriteError> {
@@ -325,7 +419,8 @@ fn load(record_path: &Path) -> Result<Option<Record>, WriteError> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(WriteError::Io(record_path.to_owned(), e)),
     };
-    let r: Record = serde_json::from_str(&text).map_err(|e| WriteError::Record(record_path.to_owned(), e.to_string()))?;
+    let r: Record = serde_json::from_str(&text)
+        .map_err(|e| WriteError::Record(record_path.to_owned(), e.to_string()))?;
     if r.format != RECORD_FORMAT {
         return Err(WriteError::Record(
             record_path.to_owned(),
@@ -351,7 +446,10 @@ fn read_opt(path: &Path) -> Result<Option<Vec<u8>>, WriteError> {
 /// Write beside the target, flush, then rename over it: the file is either
 /// the old one or the new one, never half of each.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), WriteError> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let tmp = path.with_file_name(format!(".{name}.eh-tmp"));
     let io = |p: &Path| {
         let p = p.to_owned();
@@ -371,7 +469,9 @@ fn set_aside_copy(state_dir: &Path, bytes: &[u8]) -> Result<PathBuf, WriteError>
         let p = state_dir.join(format!("changed-{n}.txt"));
         match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
-                f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| WriteError::Io(p.clone(), e))?;
+                f.write_all(bytes)
+                    .and_then(|()| f.sync_all())
+                    .map_err(|e| WriteError::Io(p.clone(), e))?;
                 return Ok(p);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
@@ -386,12 +486,17 @@ fn aside_copies(state_dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("changed-")))
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("changed-"))
+        })
         .collect();
     v.sort();
     v
 }
 
 fn sha(bytes: &[u8]) -> String {
-    eh_identity::sha256_reader(bytes, None).expect("reading memory cannot fail").0
+    eh_identity::sha256_reader(bytes, None)
+        .expect("reading memory cannot fail")
+        .0
 }

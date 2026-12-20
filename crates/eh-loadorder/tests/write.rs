@@ -195,3 +195,38 @@ fn a_new_prefix_waits_until_the_old_one_has_its_file_back() {
     assert!(matches!(write_plugins_txt(&b, b"ours", &state), Err(WriteError::Elsewhere { .. })));
     assert!(!b.exists());
 }
+
+#[test]
+fn pending_restore_sees_what_restoring_would_do_without_doing_it() {
+    use eh_loadorder::pending_restore;
+    let d = tempfile::tempdir().unwrap();
+    let state = d.path().join("loadorder");
+    let game = d.path().join("plugins dir");
+    fs::create_dir_all(&game).unwrap();
+    let at = game.join("plugins.txt");
+    fs::write(&at, b"*Mine.esp\r\n").unwrap();
+
+    fs::create_dir_all(&state).unwrap();
+    let rendered = render(SupportedGameId::Skyrimse, &order()).unwrap();
+    write_plugins_txt(&at, &rendered.bytes, &state).unwrap();
+    let p = pending_restore(&state).unwrap().expect("a write exists");
+    assert_eq!(p.path, at);
+    assert_eq!(p.would, RestoreAction::PutBack);
+    assert!(p.blocked.is_none());
+    assert_eq!(fs::read(&at).unwrap(), rendered.bytes, "previewing moved nothing");
+
+    // Kept in place on disk: what restore will act on is unchanged.
+    fs::write(&at, b"*Mine.esp\r\n*Another.esp\r\n").unwrap();
+    let p = pending_restore(&state).unwrap().unwrap();
+    assert_eq!(p.would, RestoreAction::PutBack);
+
+    // A kept original lost or damaged is refused by the run too.
+    let original = fs::read(state.join("original.txt")).unwrap();
+    fs::remove_file(state.join("original.txt")).unwrap();
+    let p = pending_restore(&state).unwrap().unwrap();
+    assert!(p.blocked.as_deref().unwrap().contains("missing"), "{}", p.blocked.unwrap());
+    fs::write(state.join("original.txt"), b"someone else entirely").unwrap();
+    let p = pending_restore(&state).unwrap().unwrap();
+    assert!(p.blocked.as_deref().unwrap().contains("not the file"), "{}", p.blocked.unwrap());
+    drop(original);
+}

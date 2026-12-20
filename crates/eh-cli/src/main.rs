@@ -93,7 +93,8 @@ fn usage() {
                                      there are backed up first; files a new revision dropped are
                                      taken out again), then write the curator's plugin order to
                                      plugins.txt when the collection pins one and it is clear
-           purge --yes               take the whole deployment out, put every backup back and put
+           purge --dry-run          what purge would take out and put back, before anything is touched
+           purge --yes              take the whole deployment out, put every backup back and put
                                      your own plugins.txt back
            loadorder --dry-run [--all]
                                      check the curator's plugin order against what will be in Data/
@@ -113,7 +114,17 @@ fn main() -> ExitCode {
     match args.next().as_deref() {
         Some("verify") => {
             let rest: Vec<String> = args.collect();
-            let (flags, instance) = split_instance(&rest);
+            let (positionals, flags, instance, unknown) = split_args(&rest, &["--quick", "--fix"]);
+            if !unknown.is_empty() || !positionals.is_empty() {
+                eprintln!(
+                    "eh verify: {}",
+                    match positionals.as_slice() {
+                        [] => unknown_arg(&unknown),
+                        [one, ..] => stray(one, "verify", "--quick, --fix and --instance <name>"),
+                    }
+                );
+                return ExitCode::from(2);
+            }
             verify_cmd(
                 instance.as_deref(),
                 flags.iter().any(|f| f == "--quick"),
@@ -199,22 +210,62 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Some("install") => match (args.next(), args.next()) {
-            (Some(instance), what) => install(&instance, what.as_deref()),
-            _ => {
-                eprintln!("eh install <instance> [<package.ehcoll | collection link>]");
-                ExitCode::from(2)
+        Some("install") => {
+            let rest: Vec<String> = args.collect();
+            let (positionals, _flags, instance, unknown) =
+                split_args(&rest, &["--allow-unapplied"]);
+            if !unknown.is_empty() {
+                eprintln!(
+                    "eh install: {} — the command takes <instance> [<package.ehcoll | collection link>] \
+                     and --allow-unapplied and nothing else",
+                    unknown_arg(&unknown)
+                );
+                return ExitCode::from(2);
             }
-        },
+            let allow_unapplied = _flags.iter().any(|f| f == "--allow-unapplied");
+            let (given, what) = match positionals.as_slice() {
+                [given, what] => (given.as_str(), Some(what.as_str())),
+                [given] => (given.as_str(), None),
+                _ => {
+                    eprintln!("eh install <instance> [<package.ehcoll | collection link>]");
+                    return ExitCode::from(2);
+                }
+            };
+            if instance.is_some() {
+                eprintln!(
+                    "eh install takes its instance as a positional: eh install {given} [<package or link>]"
+                );
+                return ExitCode::from(2);
+            }
+            install(given, what, allow_unapplied)
+        }
         Some("missing") => {
             let rest: Vec<String> = args.collect();
-            let (_, instance) = split_instance(&rest);
+            let (positionals, _, instance, unknown) = split_args(&rest, &[]);
+            if !unknown.is_empty() || !positionals.is_empty() {
+                eprintln!(
+                    "eh missing: {}",
+                    match positionals.as_slice() {
+                        [] => unknown_arg(&unknown),
+                        [one, ..] => stray(one, "missing", "--instance <name>"),
+                    }
+                );
+                return ExitCode::from(2);
+            }
             missing_cmd(instance.as_deref())
         }
         Some("download") | Some("open") => {
             let rest: Vec<String> = args.collect();
-            match split_instance(&rest) {
-                (q, instance) if q.len() == 1 => download_cmd(&q[0], instance.as_deref()),
+            let (q, _, instance, unknown) = split_args(&rest, &[]);
+            if !unknown.is_empty() {
+                eprintln!(
+                    "eh download: {} — the command takes <mod> and --instance <name>",
+                    unknown_arg(&unknown)
+                );
+                return ExitCode::from(2);
+            }
+            match q.as_slice() {
+                [mod_query] => download_cmd(mod_query, instance.as_deref()),
                 _ => {
                     eprintln!("eh download <mod> [--instance <name>]");
                     ExitCode::from(2)
@@ -223,7 +274,18 @@ fn main() -> ExitCode {
         }
         Some("deploy") => {
             let rest: Vec<String> = args.collect();
-            let (flags, instance) = split_instance(&rest);
+            let (positionals, flags, instance, unknown) =
+                split_args(&rest, &["--dry-run", "--yes", "--conflicts"]);
+            if !unknown.is_empty() || !positionals.is_empty() {
+                eprintln!(
+                    "eh deploy: {}",
+                    match positionals.as_slice() {
+                        [] => unknown_arg(&unknown),
+                        [one, ..] => stray(one, "deploy", "--dry-run, --yes, --conflicts and --instance <name>"),
+                    }
+                );
+                return ExitCode::from(2);
+            }
             let dry = flags.iter().any(|f| f == "--dry-run");
             let yes = flags.iter().any(|f| f == "--yes");
             let all = flags.iter().any(|f| f == "--conflicts");
@@ -241,7 +303,18 @@ fn main() -> ExitCode {
         }
         Some("loadorder") => {
             let rest: Vec<String> = args.collect();
-            let (flags, instance) = split_instance(&rest);
+            let (positionals, flags, instance, unknown) =
+                split_args(&rest, &["--dry-run", "--all", "--yes", "--restore"]);
+            if !unknown.is_empty() || !positionals.is_empty() {
+                eprintln!(
+                    "eh loadorder: {}",
+                    match positionals.as_slice() {
+                        [] => unknown_arg(&unknown),
+                        [one, ..] => stray(one, "loadorder", "--dry-run, --all, --yes, --restore and --instance <name>"),
+                    }
+                );
+                return ExitCode::from(2);
+            }
             let has = |f: &str| flags.iter().any(|x| x == f);
             if has("--dry-run") {
                 return loadorder_dry_run(instance.as_deref(), has("--all"));
@@ -261,22 +334,37 @@ fn main() -> ExitCode {
         }
         Some("purge") => {
             let rest: Vec<String> = args.collect();
-            let (flags, instance) = split_instance(&rest);
-            if !flags.iter().any(|f| f == "--yes") {
-                eprintln!("eh purge takes every deployed file out of the game folder and puts backups back. Run `eh purge --yes`.");
+            let (positionals, flags, instance, unknown) =
+                split_args(&rest, &["--yes", "--dry-run"]);
+            if !unknown.is_empty() || !positionals.is_empty() {
+                eprintln!(
+                    "eh purge: {}",
+                    match positionals.as_slice() {
+                        [] => unknown_arg(&unknown),
+                        [one, ..] => stray(one, "purge", "--dry-run, --yes and --instance <name>"),
+                    }
+                );
                 return ExitCode::from(2);
             }
-            purge_cmd(instance.as_deref())
+            purge_cmd(
+                instance.as_deref(),
+                flags.iter().any(|f| f == "--dry-run"),
+                flags.iter().any(|f| f == "--yes"),
+            )
         }
         Some("feed") => {
             let rest: Vec<String> = args.collect();
-            match split_instance(&rest) {
-                (q, instance) if q.len() == 1 => {
-                    feed_folder_cmd(Path::new(&q[0]), instance.as_deref())
-                }
-                (q, instance) if q.len() == 2 => {
-                    feed_cmd(&q[0], Path::new(&q[1]), instance.as_deref())
-                }
+            let (q, _, instance, unknown) = split_args(&rest, &[]);
+            if !unknown.is_empty() {
+                eprintln!(
+                    "eh feed: {} — the command takes <mod> <file> or <folder> and --instance <name>",
+                    unknown_arg(&unknown)
+                );
+                return ExitCode::from(2);
+            }
+            match q.as_slice() {
+                [folder] => feed_folder_cmd(Path::new(folder), instance.as_deref()),
+                [mod_query, file] => feed_cmd(mod_query, Path::new(file), instance.as_deref()),
                 _ => {
                     eprintln!("eh feed <mod> <file>   or   eh feed <folder>   [--instance <name>]");
                     ExitCode::from(2)
@@ -714,17 +802,50 @@ fn instance_list() -> ExitCode {
 }
 
 /// Pull `--instance <name>` out of an argument list.
-fn split_instance(args: &[String]) -> (Vec<String>, Option<String>) {
-    let (mut rest, mut instance) = (Vec::new(), None);
+/// Split an argument list the way `eh`'s commands take them: `--instance <name>`
+/// where a command works on an instance, then the flags that command names,
+/// then positional arguments. Everything else — a flag the command does not
+/// know, a stray `-`-token — comes back in `unknown` so the command can
+/// refuse a typo instead of quietly ignoring one. Positionals are returned
+/// separately; a command that takes none must refuse them itself.
+fn split_args(
+    args: &[String],
+    allowed: &[&str],
+) -> (Vec<String>, Vec<String>, Option<String>, Vec<String>) {
+    let (mut positionals, mut flags, mut instance, mut unknown) =
+        (Vec::new(), Vec::new(), None, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--instance" {
-            instance = it.next().cloned();
+            match it.next().cloned() {
+                Some(v) if v.starts_with('-') => {
+                    unknown.push(format!("--instance, whose value looks like a flag: {v} "));
+                }
+                Some(v) => instance = Some(v),
+                None => unknown.push("--instance with no instance name after it".to_owned()),
+            }
+        } else if allowed.contains(&a.as_str()) {
+            flags.push(a.clone());
+        } else if a.starts_with('-') {
+            unknown.push(a.clone());
         } else {
-            rest.push(a.clone());
+            positionals.push(a.clone());
         }
     }
-    (rest, instance)
+    (positionals, flags, instance, unknown)
+}
+
+/// `eh <command>: {unknown_arg(..)} —` wording for the refusal above.
+fn unknown_arg(unknown: &[String]) -> String {
+    match unknown {
+        [one] => format!("unknown argument {one}"),
+        more => format!("{} unknown arguments: {}", more.len(), more.join(", ")),
+    }
+}
+
+/// `-{token} —` wording for a stray positional a command did not ask for.
+fn stray(arg: &str, cmd: &str, takes: &str) -> String {
+    format!("unexpected argument {arg:?} — `eh {cmd}` takes {takes} and nothing else")
 }
 
 /// The instance a command means: the one named, or the only one there is.
@@ -1128,6 +1249,16 @@ fn deploy_cmd(instance: Option<&str>) -> ExitCode {
                 );
             }
             print_left_alone(&p.left_alone);
+            // What the manifest instructs beyond the files and the plugin
+            // order, in the words the person needs: applied nowhere, and
+            // never silently.
+            if let Ok((manifest, _)) = eh_engine::instance_manifest(&inst) {
+                if let Ok(u) = eh_engine::unapplied(&manifest, &inst) {
+                    if !u.is_empty() {
+                        print_unapplied(&u);
+                    }
+                }
+            }
             match &d.load_order {
                 eh_engine::LoadOrderStep::Written(w) => print_load_order_written(w),
                 eh_engine::LoadOrderStep::NoPlugins => {
@@ -1511,7 +1642,14 @@ fn loadorder_restore_cmd(instance: Option<&str>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn purge_cmd(instance: Option<&str>) -> ExitCode {
+fn purge_cmd(instance: Option<&str>, dry: bool, yes: bool) -> ExitCode {
+    if !dry && !yes {
+        eprintln!(
+            "eh purge takes every deployed file out of the game folder and puts every backup, and your own \
+             plugins.txt, back. See what it would touch with `eh purge --dry-run`, then run `eh purge --yes`."
+        );
+        return ExitCode::from(2);
+    }
     let lib = match library() {
         Ok(l) => l,
         Err(code) => return code,
@@ -1523,6 +1661,9 @@ fn purge_cmd(instance: Option<&str>) -> ExitCode {
             return ExitCode::from(65);
         }
     };
+    if dry {
+        return purge_dry_run(&inst);
+    }
     match eh_engine::purge(&inst) {
         Ok(p) => {
             println!(
@@ -1557,6 +1698,147 @@ fn purge_cmd(instance: Option<&str>) -> ExitCode {
             eprintln!("eh purge: {e}");
             ExitCode::from(65)
         }
+    }
+}
+
+fn purge_dry_run(inst: &eh_engine::library::Instance) -> ExitCode {
+    let p = match eh_engine::purge_preview(inst).map_err(|e| e.to_string()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("eh purge: {e}");
+            return ExitCode::from(65);
+        }
+    };
+    let d = &p.deploy;
+    println!("{} — what purge would do (nothing was changed)", inst.id());
+    if d.removed.is_empty()
+        && d.left_alone.is_empty()
+        && d.gone == 0
+        && d.restored.is_empty()
+        && d.folders == 0
+    {
+        println!("  no deployment to take out");
+    }
+    if !d.removed.is_empty() {
+        println!("  {} files out of the game folder:", d.removed.len());
+        for p in d.removed.iter().take(10) {
+            println!("    {}", p.display());
+        }
+        if d.removed.len() > 10 {
+            println!("    … and {} more", d.removed.len() - 10);
+        }
+    }
+    if !d.restored.is_empty() {
+        println!("  {} backups back where they were:", d.restored.len());
+        for p in d.restored.iter().take(10) {
+            println!("    {}", p.display());
+        }
+    }
+    if !d.left_alone.is_empty() {
+        println!(
+            "  {} files of ours that changed since: left for you to look at, not removed",
+            d.left_alone.len()
+        );
+        for p in d.left_alone.iter().take(10) {
+            println!("    {}", p.display());
+        }
+    }
+    if d.folders > 0 {
+        println!(
+            "  {} folders we made, taken out once they are empty",
+            d.folders
+        );
+    }
+    match &p.plugins_txt {
+        Some(r) => match &r.blocked {
+            Some(why) => println!("  plugins.txt: would refuse — {why}"),
+            None => println!(
+                "  plugins.txt: your original goes back to {} ({})",
+                r.path.display(),
+                match r.would {
+                    eh_engine::loadorder::RestoreAction::PutBack => "put back",
+                    eh_engine::loadorder::RestoreAction::Removed => "removed",
+                    eh_engine::loadorder::RestoreAction::AlreadyOriginal => "already yours",
+                }
+            ),
+        },
+        None => println!("  plugins.txt: this instance never wrote one"),
+    }
+    for b in &d.blocked {
+        println!("  WOULD REFUSE: {b}");
+    }
+    let quiet = d.removed.is_empty()
+        && d.left_alone.is_empty()
+        && d.restored.is_empty()
+        && d.folders == 0
+        && d.blocked.is_empty()
+        && p.plugins_txt
+            .as_ref()
+            .map(|r| r.would == eh_engine::loadorder::RestoreAction::AlreadyOriginal)
+            .unwrap_or(true);
+    if quiet {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(75)
+    }
+}
+
+/// What the manifest instructed that this build left alone, in the words
+/// the person installing needs. Shared by `install` and `deploy`.
+fn print_unapplied(u: &eh_engine::Unapplied) {
+    if !u.extensions.is_empty() {
+        let names: Vec<String> = u
+            .extensions
+            .iter()
+            .map(|(id, min)| {
+                min.as_deref()
+                    .map(|v| format!("{id} ({v})"))
+                    .unwrap_or_else(|| id.clone())
+            })
+            .collect();
+        println!(
+            "  not applied in this build: required Vortex extension(s) {}",
+            names.join(", ")
+        );
+    }
+    for d in &u.dependencies {
+        if d.satisfied() {
+            println!(
+                "  not installed, but verified at their destination: {} — {} file(s) with the curator's bytes",
+                d.name, d.total
+            );
+        } else {
+            println!(
+                "  not applied in this build: {} — {} of {} file(s) verified, missing or different: {}",
+                d.name,
+                d.checked,
+                d.total,
+                d.missing.join(", ")
+            );
+            println!("    instructions: {}", d.instructions);
+            if let Some(url) = &d.url {
+                println!("    see: {url}");
+            }
+        }
+    }
+    let mut counts: Vec<String> = Vec::new();
+    if u.ini_tweaks > 0 {
+        counts.push(format!("{} INI tweak(s)", u.ini_tweaks));
+    }
+    if u.game_ini > 0 {
+        counts.push(format!("{} game INI setting(s)", u.game_ini));
+    }
+    if u.load_order > 0 {
+        counts.push(format!(
+            "{} load-order entries outside plugins.txt",
+            u.load_order
+        ));
+    }
+    if u.userlist > 0 {
+        counts.push(format!("{} userlist rule(s)", u.userlist));
+    }
+    if !counts.is_empty() {
+        println!("  not applied in this build: {}", counts.join(", "));
     }
 }
 
@@ -1614,7 +1896,7 @@ fn print_check(check: &eh_engine::deploy::Preflight) {
     }
 }
 
-fn install(instance: &str, what: Option<&str>) -> ExitCode {
+fn install(instance: &str, what: Option<&str>, allow_unapplied: bool) -> ExitCode {
     let lib = match library() {
         Ok(l) => l,
         Err(code) => return code,
@@ -1672,6 +1954,51 @@ fn install(instance: &str, what: Option<&str>) -> ExitCode {
         }
     };
     let task = progress.task("install", None, Unit::Steps);
+    // What the collection instructs beyond files and the plugin order,
+    // checked before a byte is staged: a package's manifest is the curator's
+    // full instruction sheet, and this build is honest about what it does
+    // not do yet.
+    let unapplied = match eh_engine::read_package(&package).map_err(|e| e.to_string()) {
+        Ok(pack) => match eh_engine::unapplied(&pack.manifest, &inst).map_err(|e| e.to_string()) {
+            Ok(u) => Some(u),
+            Err(e) => {
+                eprintln!("eh install: {e}");
+                return ExitCode::from(65);
+            }
+        },
+        Err(e) => {
+            eprintln!("eh install: {e}");
+            return ExitCode::from(65);
+        }
+    };
+    if let Some(u) = &unapplied {
+        if u.blocks() && !allow_unapplied {
+            eprintln!("eh install: this collection instructs more than this build does, and the install stops until that is said:");
+            for (id, min) in &u.extensions {
+                println!(
+                    "  - required Vortex extension {id}{} — this build runs without Vortex",
+                    min.as_deref()
+                        .map(|v| format!(" ({v})"))
+                        .unwrap_or_default()
+                );
+            }
+            for d in u.dependencies.iter().filter(|d| !d.satisfied()) {
+                println!(
+                    "  - {} — {} of {} file(s) verified at their destination, missing or different: {}",
+                    d.name,
+                    d.checked,
+                    d.total,
+                    d.missing.join(", ")
+                );
+                println!("    instructions: {}", d.instructions);
+                if let Some(url) = &d.url {
+                    println!("    see: {url}");
+                }
+            }
+            println!("nothing was staged. If you accept what is listed above, rerun with `--allow-unapplied`.");
+            return ExitCode::from(65);
+        }
+    }
     match eh_engine::install_package(client.as_ref(), &lib, &mut inst, &package, &task) {
         Ok(r) => {
             task.done();
@@ -1703,6 +2030,11 @@ fn install(instance: &str, what: Option<&str>) -> ExitCode {
             }
             if let Some(why) = &r.stopped {
                 println!("stopped: {why}");
+            }
+            if let Some(u) = &unapplied {
+                if !u.is_empty() {
+                    print_unapplied(u);
+                }
             }
             if r.is_complete() {
                 ExitCode::SUCCESS

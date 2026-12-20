@@ -45,7 +45,7 @@ pub use supply::{
 };
 
 use eh_progress::Task;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Unpack one archive into a directory.
 ///
@@ -198,6 +198,28 @@ pub enum LoadOrderStep {
     Skipped(String),
 }
 
+/// (compareKey, staged path) → the curator's record of that file. The one
+/// oracle for both [`verify`] and what [`deploy`] stores in the link's
+/// record, so the two cannot drift.
+fn curator_expectations(
+    manifest: &ehcoll::EhcollManifest,
+) -> std::collections::HashMap<(String, String), eh_deploy::Expected> {
+    let mut expected_by: std::collections::HashMap<(String, String), eh_deploy::Expected> =
+        std::collections::HashMap::new();
+    for m in &manifest.mods {
+        for f in m.state.staging_files.as_deref().unwrap_or_default() {
+            expected_by.insert(
+                (m.compare_key.clone(), f.path.clone()),
+                eh_deploy::Expected {
+                    size: f.size,
+                    sha256: f.sha256.clone(),
+                },
+            );
+        }
+    }
+    expected_by
+}
+
 /// Deploy the instance's collection into its game folder, as hardlinks.
 /// Refuses unless every mod is staged and pre-flight is clear.
 pub fn deploy(instance: &eh_library::Instance, task: &Task) -> Result<Deployed, EngineError> {
@@ -210,8 +232,25 @@ pub fn deploy(instance: &eh_library::Instance, task: &Task) -> Result<Deployed, 
     }
     let game_dir = &instance.config().game_dir;
     let backups = backups_root(instance);
-    let applied = eh_deploy::apply(&preview.plan, &check, game_dir, &backups, &store, task)
-        .map_err(EngineError::Apply)?;
+    // What the curator recorded per staged file: the record takes it at
+    // link time, so a later link can be proved to still hold those bytes.
+    let (manifest, _) = instance_manifest(instance)?;
+    let expected_by = curator_expectations(&manifest);
+    let expected_sha = |k: &str, p: &str| {
+        expected_by
+            .get(&(k.to_owned(), p.to_owned()))
+            .and_then(|e| e.sha256.clone())
+    };
+    let applied = eh_deploy::apply(
+        &preview.plan,
+        &check,
+        game_dir,
+        &backups,
+        &store,
+        &expected_sha,
+        task,
+    )
+    .map_err(EngineError::Apply)?;
     // Then what the plan no longer has: out, with its backups put back.
     let keep: std::collections::BTreeSet<String> = check
         .placed
@@ -276,6 +315,34 @@ pub fn purge(instance: &eh_library::Instance) -> Result<Purged, EngineError> {
     Ok(Purged { files, plugins_txt })
 }
 
+/// `eh purge --dry-run`: what [`purge`] would change, before anything is
+/// allowed to change. Same checks, same rules, nothing mutated.
+#[derive(Debug, Clone, Default)]
+pub struct PurgePreview {
+    /// The deployment's files.
+    pub deploy: eh_deploy::PurgePreview,
+    /// The user's `plugins.txt` this instance wrote, and what putting it
+    /// back would do — `None` when it never wrote one.
+    pub plugins_txt: Option<eh_loadorder::PendingRestore>,
+}
+
+pub fn purge_preview(instance: &eh_library::Instance) -> Result<PurgePreview, EngineError> {
+    let _lock = instance.lock().map_err(EngineError::Library)?;
+    let store = eh_deploy::Store::new(instance.dir());
+    let plugins_txt = eh_loadorder::pending_restore(&loadorder_dir(instance))
+        .map_err(EngineError::LoadOrderWrite)?;
+    let deploy = if store.has_deployment() {
+        eh_deploy::purge_preview(&store, &instance.config().game_dir, &backups_root(instance))
+            .map_err(EngineError::Purge)?
+    } else {
+        eh_deploy::PurgePreview::default()
+    };
+    Ok(PurgePreview {
+        deploy,
+        plugins_txt,
+    })
+}
+
 /// What `eh verify` found.
 #[derive(Debug, Clone)]
 pub struct VerifyReport {
@@ -301,20 +368,8 @@ pub fn verify(
 ) -> Result<VerifyReport, EngineError> {
     let (manifest, _) = instance_manifest(instance)?;
     let preview = deploy_preview(instance)?;
-    let mut expected_by: std::collections::HashMap<(&str, &str), eh_deploy::Expected> =
-        std::collections::HashMap::new();
-    for m in &manifest.mods {
-        for f in m.state.staging_files.as_deref().unwrap_or_default() {
-            expected_by.insert(
-                (m.compare_key.as_str(), f.path.as_str()),
-                eh_deploy::Expected {
-                    size: f.size,
-                    sha256: f.sha256.clone(),
-                },
-            );
-        }
-    }
-    let expected = |k: &str, p: &str| expected_by.get(&(k, p)).cloned();
+    let expected_by = curator_expectations(&manifest);
+    let expected = |k: &str, p: &str| expected_by.get(&(k.to_owned(), p.to_owned())).cloned();
     let staging_of = |k: &str| instance.staging_dir_for(k);
     let store = eh_deploy::Store::new(instance.dir());
     let verified = if store.has_deployment() {
@@ -1320,3 +1375,143 @@ impl std::fmt::Display for EngineError {
 }
 
 impl std::error::Error for EngineError {}
+
+// ───────────────────────────────────────────────────────────────────────────
+// What a collection instructs beyond the files and the plugin order
+// ───────────────────────────────────────────────────────────────────────────
+
+/// One external dependency's files, checked at their destination.
+#[derive(Debug, Clone)]
+pub struct ExtraState {
+    pub name: String,
+    /// Every file the curator recorded by hash.
+    pub total: usize,
+    /// Present, with the recorded bytes.
+    pub checked: usize,
+    /// Rel-paths missing, or present with different bytes.
+    pub missing: Vec<String>,
+    /// What the user has to do, in the curator's words (the manifest makes
+    /// it mandatory).
+    pub instructions: String,
+    pub url: Option<String>,
+}
+
+impl ExtraState {
+    pub fn satisfied(&self) -> bool {
+        self.missing.is_empty()
+    }
+}
+
+/// What a manifest instructs that this build does not apply: Vortex
+/// extensions it requires (this build runs outside Vortex), external
+/// dependencies (checked at their destination, never installed), INI
+/// tweaks, the game INI, the Vortex load order outside `plugins.txt`, and
+/// LOOT userlist rules. The install refuses on the first two, so nothing
+/// installs half-instructed; the rest is disclosed, so the user knows what
+/// the manifest said and what will happen.
+#[derive(Debug, Clone, Default)]
+pub struct Unapplied {
+    pub extensions: Vec<(String, Option<String>)>,
+    pub dependencies: Vec<ExtraState>,
+    pub ini_tweaks: usize,
+    pub game_ini: usize,
+    pub load_order: usize,
+    pub userlist: usize,
+}
+
+impl Unapplied {
+    /// Whether anything here would stop the install.
+    pub fn blocks(&self) -> bool {
+        !self.extensions.is_empty() || self.dependencies.iter().any(|d| !d.satisfied())
+    }
+
+    /// Whether the manifest instructs nothing beyond files and the plugin
+    /// order — the common collection, for which there is nothing to say.
+    pub fn is_empty(&self) -> bool {
+        self.extensions.is_empty()
+            && self.dependencies.is_empty()
+            && self.ini_tweaks == 0
+            && self.game_ini == 0
+            && self.load_order == 0
+            && self.userlist == 0
+    }
+}
+
+/// Where a dependency's `rel_path` lands in the instance's game folder: the
+/// destination tokens, resolved the way the game sees its own folders.
+fn extra_base(game_dir: &Path, destination: ehcoll::ExternalDependencyDestination) -> PathBuf {
+    let data = game_dir
+        .read_dir()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("Data"))
+        .map(|e| e.path());
+    match destination {
+        ehcoll::ExternalDependencyDestination::GameDir => game_dir.to_path_buf(),
+        ehcoll::ExternalDependencyDestination::DataDir => {
+            data.unwrap_or_else(|| game_dir.join("Data"))
+        }
+        ehcoll::ExternalDependencyDestination::Scripts => data
+            .as_ref()
+            .and_then(|d| {
+                d.read_dir()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .find(|e| {
+                        e.file_name()
+                            .to_string_lossy()
+                            .eq_ignore_ascii_case("Scripts")
+                    })
+                    .map(|e| e.path())
+            })
+            .unwrap_or_else(|| {
+                data.unwrap_or_else(|| game_dir.join("Data"))
+                    .join("Scripts")
+            }),
+    }
+}
+
+/// The disclosure, computed against the instance's game folder. Reads only.
+pub fn unapplied(
+    manifest: &ehcoll::EhcollManifest,
+    instance: &eh_library::Instance,
+) -> Result<Unapplied, EngineError> {
+    let game_dir = instance.config().game_dir.clone();
+    let mut dependencies = Vec::new();
+    for d in &manifest.external_dependencies {
+        let base = extra_base(&game_dir, d.destination);
+        let mut missing = Vec::new();
+        let mut checked = 0usize;
+        for f in &d.files {
+            let at = base.join(&f.rel_path);
+            match eh_identity::sha256_file(&at, None) {
+                Ok((got, _)) if got == f.sha256 => checked += 1,
+                Ok(_) => missing.push(format!("{} (different bytes)", f.rel_path)),
+                Err(_) => missing.push(f.rel_path.clone()),
+            }
+        }
+        dependencies.push(ExtraState {
+            name: d.name.clone(),
+            total: d.files.len(),
+            checked,
+            missing,
+            instructions: d.instructions.clone(),
+            url: d.instructions_url.clone(),
+        });
+    }
+    Ok(Unapplied {
+        extensions: manifest
+            .vortex
+            .required_extensions
+            .iter()
+            .map(|e| (e.id.clone(), e.min_version.clone()))
+            .collect(),
+        dependencies,
+        ini_tweaks: manifest.ini_tweaks.len(),
+        game_ini: manifest.game_ini.as_ref().map_or(0, |g| g.files.len()),
+        load_order: manifest.load_order.len(),
+        userlist: manifest.userlist.plugins.len() + manifest.userlist.groups.len(),
+    })
+}

@@ -103,6 +103,148 @@ pub fn purge(store: &Store, game_dir: &Path, backups_root: &Path) -> Result<Purg
     Ok(out)
 }
 
+/// One backup's readiness for a purge: the restore can happen, the file is
+/// already back (an earlier run got there), or exactly what stands between.
+/// The same check [`take_out`] refuses on, and the same one
+/// [`purge_preview`] reports, so the two cannot drift.
+enum Ready {
+    ToRestore,
+    AlreadyBack,
+}
+
+fn backup_ready(
+    backup: &BackupEntry,
+    game_dir: &Path,
+    backups_root: &Path,
+    is_ours: &dyn Fn(&Path) -> bool,
+) -> Result<Ready, PurgeError> {
+    let original = game_dir.join(&backup.path);
+    let at = backups_root.join(&backup.stored);
+    match fs::symlink_metadata(&at) {
+        Ok(_) => {
+            let (got, _) =
+                eh_identity::sha256_file(&at, None).map_err(|e| PurgeError::Io(at.clone(), e))?;
+            if got != backup.sha256 {
+                return Err(PurgeError::BackupDamaged {
+                    backup: at,
+                    expected: backup.sha256.clone(),
+                    got,
+                });
+            }
+            if fs::symlink_metadata(&original).is_ok() && !is_ours(&original) {
+                return Err(PurgeError::RestoreBlocked {
+                    original,
+                    backup: at,
+                });
+            }
+            Ok(Ready::ToRestore)
+        }
+        Err(_) => {
+            // Already moved back by an earlier, interrupted purge?
+            let back = fs::symlink_metadata(&original).is_ok()
+                && !is_ours(&original)
+                && eh_identity::sha256_file(&original, None)
+                    .map(|(h, _)| h == backup.sha256)
+                    .unwrap_or(false);
+            if !back {
+                return Err(PurgeError::BackupMissing {
+                    original,
+                    backup: at,
+                });
+            }
+            Ok(Ready::AlreadyBack)
+        }
+    }
+}
+
+/// What a purge would do, worked out without touching anything. The checks
+/// are `backup_ready`, the one the run refuses on, and the link
+/// classification is `take_out`'s own rule, so a dry run cannot promise less
+/// than the run would find.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurgePreview {
+    /// Recorded links still here as ours, with the recorded bytes: they
+    /// would be removed.
+    pub removed: Vec<PathBuf>,
+    /// Recorded links not there any more: nothing to do about them.
+    pub gone: usize,
+    /// Files we placed that somebody has since changed: they would be left
+    /// in place, named for the user to look at.
+    pub left_alone: Vec<PathBuf>,
+    /// Backups that would go back, at the places they were taken from.
+    pub restored: Vec<PathBuf>,
+    /// Backups whose file is already back: a purge that stopped halfway got
+    /// there. Nothing would move; the record just heals behind it.
+    pub already_back: usize,
+    /// Why a purge would refuse instead of changing anything: every problem
+    /// listed, nothing mutated.
+    pub blocked: Vec<String>,
+    /// Folders we created that the run would try to take out once the files
+    /// are gone and they are empty.
+    pub folders: usize,
+}
+
+/// A read-only pass over what [`purge`] would do, before it is allowed to.
+pub fn purge_preview(
+    store: &Store,
+    game_dir: &Path,
+    backups_root: &Path,
+) -> Result<PurgePreview, PurgeError> {
+    let record = store.load()?;
+    let is_ours = |path: &Path| {
+        let rel = path
+            .strip_prefix(game_dir)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        record
+            .files
+            .iter()
+            .find(|f| f.path == rel && identity(&meta) == (f.dev, f.ino))
+            .is_some_and(|f| crate::apply::still_recorded_bytes(path, f))
+    };
+    let mut out = PurgePreview::default();
+    for b in &record.backups {
+        match backup_ready(b, game_dir, backups_root, &is_ours) {
+            Ok(Ready::ToRestore) => out.restored.push(game_dir.join(&b.path)),
+            Ok(Ready::AlreadyBack) => out.already_back += 1,
+            Err(e) => out.blocked.push(e.to_string()),
+        }
+    }
+    for f in &record.files {
+        let path = game_dir.join(&f.path);
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if identity(&meta) == (f.dev, f.ino)
+                    && crate::apply::still_recorded_bytes(&path, f) =>
+            {
+                out.removed.push(path);
+            }
+            Ok(_) => out.left_alone.push(path),
+            Err(_) => out.gone += 1,
+        }
+    }
+    // Folders we made that the emptied tree would no longer need: the same
+    // "not still needed any more" rule take_out applies, counted only where
+    // the folder still exists.
+    for dir in record.created_dirs.iter().rev() {
+        if record.files.iter().any(|f| {
+            f.path
+                .to_lowercase()
+                .starts_with(&format!("{}/", dir.to_lowercase()))
+        }) {
+            continue;
+        }
+        if fs::symlink_metadata(game_dir.join(dir)).is_ok() {
+            out.folders += 1;
+        }
+    }
+    Ok(out)
+}
+
 /// Take out only what `keep` (paths relative to the game folder, as the new
 /// plan places them) no longer has — the second half of a redeploy.
 pub fn prune(
@@ -122,6 +264,11 @@ fn take_out(
 ) -> Result<Purged, PurgeError> {
     let record = store.load()?;
     let kept = |path: &str| keep.iter().any(|k| k.eq_ignore_ascii_case(path));
+    // Ours = the link the record names, still holding the bytes the record
+    // names. Content is part of the proof at these sites: an inode freed by
+    // the removal of the last link can be handed to a stranger's file, and
+    // an in-place edit through the link means what is there is no longer
+    // the recorded bytes (NS-2: such a file is somebody else's now).
     let is_ours = |path: &Path| {
         let rel = path
             .strip_prefix(game_dir)
@@ -134,41 +281,15 @@ fn take_out(
         record
             .files
             .iter()
-            .any(|f| f.path == rel && identity(&meta) == (f.dev, f.ino))
+            .find(|f| f.path == rel && identity(&meta) == (f.dev, f.ino))
+            .is_some_and(|f| crate::apply::still_recorded_bytes(path, f))
     };
 
     // 1. Check every backup that would go back, before touching anything.
     let mut to_restore: Vec<&BackupEntry> = Vec::new();
     for b in record.backups.iter().filter(|b| !kept(&b.path)) {
-        let original = game_dir.join(&b.path);
-        let backup = backups_root.join(&b.stored);
-        match fs::symlink_metadata(&backup) {
-            Ok(_) => {
-                let (got, _) = eh_identity::sha256_file(&backup, None)
-                    .map_err(|e| PurgeError::Io(backup.clone(), e))?;
-                if got != b.sha256 {
-                    return Err(PurgeError::BackupDamaged {
-                        backup,
-                        expected: b.sha256.clone(),
-                        got,
-                    });
-                }
-                if fs::symlink_metadata(&original).is_ok() && !is_ours(&original) {
-                    return Err(PurgeError::RestoreBlocked { original, backup });
-                }
-                to_restore.push(b);
-            }
-            Err(_) => {
-                // Already moved back by an earlier, interrupted purge?
-                let back = fs::symlink_metadata(&original).is_ok()
-                    && !is_ours(&original)
-                    && eh_identity::sha256_file(&original, None)
-                        .map(|(h, _)| h == b.sha256)
-                        .unwrap_or(false);
-                if !back {
-                    return Err(PurgeError::BackupMissing { original, backup });
-                }
-            }
+        if let Ready::ToRestore = backup_ready(b, game_dir, backups_root, &is_ours)? {
+            to_restore.push(b);
         }
     }
 
@@ -186,7 +307,10 @@ fn take_out(
             continue;
         }
         match fs::symlink_metadata(&path) {
-            Ok(meta) if identity(&meta) == (f.dev, f.ino) => {
+            Ok(meta)
+                if identity(&meta) == (f.dev, f.ino)
+                    && crate::apply::still_recorded_bytes(&path, f) =>
+            {
                 fs::remove_file(&path).map_err(|e| PurgeError::Io(path.clone(), e))?;
                 out.removed += 1;
             }

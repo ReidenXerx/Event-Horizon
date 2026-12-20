@@ -50,6 +50,6 @@ pub use locate::{
 };
 
 pub use write::{
-    has_written, render, restore_plugins_txt, write_plugins_txt, RenderError, Rendered,
-    RestoreAction, Restored, WriteError, Written,
+    has_written, pending_restore, render, restore_plugins_txt, write_plugins_txt, PendingRestore,
+    RenderError, Rendered, RestoreAction, Restored, WriteError, Written,
 };

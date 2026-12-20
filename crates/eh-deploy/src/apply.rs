@@ -39,6 +39,15 @@ pub struct DeployedFile {
     pub dev: u64,
     pub ino: u64,
     pub size: u64,
+    /// SHA-256 of the staged bytes this link held when it was made — the
+    /// curator's own record of the file, taken from the manifest at link
+    /// time. When the link's last counterpart was removed the inode can be
+    /// handed to a stranger's file, so identity alone proves nothing any
+    /// more; the content decides (NS-2). Absent in records written before
+    /// this field: those collections had no content oracle at all, and the
+    /// link is trusted as before.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 /// A file that was in the game folder before us, moved aside.
@@ -278,6 +287,18 @@ fn rel(game_dir: &Path, p: &Path) -> String {
         .replace('\\', "/")
 }
 
+/// Whether the file at `path` is still the bytes the record says were placed
+/// there. An entry written before hashes were recorded has nothing to
+/// compare: `true`, the identity is all the proof there ever was.
+pub(crate) fn still_recorded_bytes(path: &Path, f: &DeployedFile) -> bool {
+    match &f.sha256 {
+        None => true,
+        Some(sha) => eh_identity::sha256_file(path, None)
+            .map(|(got, _)| &got == sha)
+            .unwrap_or(false),
+    }
+}
+
 /// Files in `record` that are still ours: same path, same link identity.
 pub fn ours(record: &Record, game_dir: &Path) -> BTreeSet<PathBuf> {
     record
@@ -291,6 +312,31 @@ pub fn ours(record: &Record, game_dir: &Path) -> BTreeSet<PathBuf> {
         .collect()
 }
 
+/// [`ours`], confirmed by content at the sites that act on it. Enforced
+/// before a replacement without backup ([`apply`]'s earlier-link arm) and
+/// before a purge removes a recorded link; [`ours`] alone stays the cheap
+/// classification the pre-flight reports, and a mismatch discovered here
+/// rides the same path a foreign file takes (backup, never destroy).
+pub(crate) fn ours_earlier(
+    record: &Record,
+    dest: &Path,
+    game_dir: &Path,
+    mine: &BTreeSet<PathBuf>,
+) -> bool {
+    if !mine.contains(dest) {
+        return false;
+    }
+    let rel = rel(game_dir, dest);
+    match fs::symlink_metadata(dest) {
+        Ok(meta) => record
+            .files
+            .iter()
+            .find(|f| f.path.eq_ignore_ascii_case(&rel) && identity(&meta) == (f.dev, f.ino))
+            .is_some_and(|f| still_recorded_bytes(dest, f)),
+        Err(_) => false,
+    }
+}
+
 /// Put every planned file in place. `check` must be the pre-flight of this
 /// plan, run with [`ours`] of this store's record.
 pub fn apply(
@@ -299,6 +345,7 @@ pub fn apply(
     game_dir: &Path,
     backups_root: &Path,
     store: &Store,
+    expected_sha: &dyn Fn(&str, &str) -> Option<String>,
     task: &eh_progress::Task,
 ) -> Result<Applied, ApplyError> {
     if !check.is_clear() || !plan.is_deployable() {
@@ -333,13 +380,14 @@ pub fn apply(
         let source = &sources[&p.file];
         let (dev, ino) = identity(source);
         let dest = &p.dest;
-        let mod_key = plan.files[p.file].mod_key.clone();
+        let planned = &plan.files[p.file];
         let link = DeployedFile {
             path: rel(game_dir, dest),
-            mod_key,
+            mod_key: planned.mod_key.clone(),
             dev,
             ino,
             size: source.len(),
+            sha256: expected_sha(&planned.mod_key, &planned.staged_path),
         };
 
         match fs::symlink_metadata(dest) {
@@ -353,8 +401,15 @@ pub fn apply(
                 task.advance(1);
                 continue;
             }
-            // Ours from an earlier deployment: replaced below, not backed up.
-            Ok(_) if mine.contains(dest) => {}
+            // Ours from an earlier deployment: replaced below, not backed up
+            // — while its bytes are still the recorded ones. After a restage
+            // the link's inode is the one the record names but the file is
+            // not this run's source, so identity alone proves nothing (NS-2:
+            // an inode freed by the removal of the last link can be handed
+            // to a stranger's file at the same path). The recorded hash
+            // settles it; a mismatch rides to the backup arm like any
+            // foreign file.
+            Ok(_) if ours_earlier(&record, dest, game_dir, &mine) => {}
             // Not ours: moved aside, checked, recorded first.
             Ok(meta) => {
                 let stored_rel = rel(game_dir, dest);
