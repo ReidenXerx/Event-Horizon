@@ -213,6 +213,12 @@ export function readNativePluginDeclaration(
  * and the other four — real signature scanners — carry none. So the rule only
  * speaks when the file itself names a runtime, and never for a plugin that
  * also has an Address Library bit.
+ *
+ * Text naming only SE runtimes (1.5.x) is not a single-build claim. SKSE for
+ * 1.5.97 never reads SKSEPlugin_Version, so a DLL that exports it AND names
+ * 1.5.97 carries code for both generations: Skyrim CPU Optimizations 1.1.0
+ * (theosw, one binary for 1.5.97, 1.6.x and 1.7) was called "a build for
+ * 1.5.97" on alasdairn's Steam 1.6.1170 (2026-12-21) and loads there fine.
  */
 const RUNTIME_TEXT = /(?<![\d.])1\.(?:5\.(?:39|50|53|62|73|80|97)|6\.\d{3,4})(?:\.\d)?(?![\d])/g;
 
@@ -223,7 +229,9 @@ function signatureBuildOf(
 ): { signatureBuiltFor?: string[] } {
   if ((independence & 0b11) !== 0b10) return {};
   const named = new Set(runtimes);
-  for (const m of dll.toString("latin1").matchAll(RUNTIME_TEXT)) named.add(m[0]);
+  for (const m of dll.toString("latin1").matchAll(RUNTIME_TEXT)) {
+    if (!m[0].startsWith("1.5.")) named.add(m[0]);
+  }
   return named.size > 0 ? { signatureBuiltFor: [...named].sort() } : {};
 }
 

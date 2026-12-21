@@ -61,6 +61,12 @@ describe("signature-flagged plugins built for one runtime", () => {
     expect(judge(dll, "1.6.1170")).toBe("loads");
   });
 
+  it("a universal build whose text names only SE 1.5.97 loads on AE (CPU Optimizations, 2026-12-21)", () => {
+    const dll = skse("SkyrimCPUOptimizations 1.5.97", SIGNATURES, []);
+    expect(readNativePluginDeclaration(dll, "skse")).not.toHaveProperty("signatureBuiltFor");
+    expect(judge(dll, "1.6.1170")).toBe("loads");
+  });
+
   it("does not read a plugin's own short version number as a runtime", () => {
     expect(readNativePluginDeclaration(skse("Thing 1.6.2", SIGNATURES, []), "skse")).not.toHaveProperty("signatureBuiltFor");
   });
