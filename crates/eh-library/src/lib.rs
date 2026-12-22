@@ -41,7 +41,7 @@
 use ehcoll::SupportedGameId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,9 @@ impl InstanceId {
     pub fn new(raw: &str) -> Result<Self, LibraryError> {
         let ok = !raw.is_empty()
             && raw.len() <= 64
-            && raw.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && raw
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             && !raw.starts_with('-');
         if ok {
             Ok(Self(raw.to_owned()))
@@ -113,8 +115,18 @@ pub struct PackageRef {
 
 impl PackageRef {
     /// Just the identity, before anything is installed.
-    pub fn named(id: impl Into<String>, name: impl Into<String>, version: impl Into<String>) -> Self {
-        Self { id: id.into(), name: name.into(), version: version.into(), file: None, sha256: None }
+    pub fn named(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        version: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            version: version.into(),
+            file: None,
+            sha256: None,
+        }
     }
 }
 
@@ -141,7 +153,15 @@ pub struct InstanceConfig {
 
 impl InstanceConfig {
     pub fn new(id: InstanceId, game: SupportedGameId, game_dir: PathBuf) -> Self {
-        Self { format: INSTANCE_FORMAT, id, game, game_dir, staging_dir: None, prefix: None, package: None }
+        Self {
+            format: INSTANCE_FORMAT,
+            id,
+            game,
+            game_dir,
+            staging_dir: None,
+            prefix: None,
+            package: None,
+        }
     }
 }
 
@@ -176,7 +196,10 @@ impl Instance {
     }
 
     pub fn staging_root(&self) -> PathBuf {
-        self.config.staging_dir.clone().unwrap_or_else(|| self.dir.join("staging"))
+        self.config
+            .staging_dir
+            .clone()
+            .unwrap_or_else(|| self.dir.join("staging"))
     }
 
     /// The staging folder of the mod a manifest knows by `compare_key`.
@@ -192,7 +215,9 @@ impl Instance {
 
     /// The fingerprint a mod's staging folder was built from, if it was.
     pub fn staged_fingerprint(&self, compare_key: &str) -> Option<String> {
-        fs::read_to_string(self.receipt_path(compare_key)).ok().map(|s| s.trim().to_owned())
+        fs::read_to_string(self.receipt_path(compare_key))
+            .ok()
+            .map(|s| s.trim().to_owned())
     }
 
     /// Record that a mod's staging folder now holds what `fingerprint` names.
@@ -225,7 +250,9 @@ impl Instance {
     /// curator staged. An archive that matches needs no entry: its name is
     /// its hash.
     pub fn supplied_sha(&self, compare_key: &str) -> Option<String> {
-        fs::read_to_string(self.supplied_path(compare_key)).ok().map(|s| s.trim().to_owned())
+        fs::read_to_string(self.supplied_path(compare_key))
+            .ok()
+            .map(|s| s.trim().to_owned())
     }
 
     pub fn record_supplied(&self, compare_key: &str, sha256: &str) -> Result<(), LibraryError> {
@@ -237,34 +264,37 @@ impl Instance {
         fs::rename(&tmp, &file).map_err(|e| LibraryError::io(&file, e))
     }
 
-    /// Hold this instance for one run. A lock left by a process that is gone
-    /// — a crash, a power cut — is taken over; one held by a live process is
-    /// refused, because two runs staging one instance lose files.
+    /// Hold this instance for one run, as an advisory file lock on
+    /// `<instance>/.lock`. The kernel releases it the moment the holder is
+    /// gone — a crash or a power cut cannot strand the instance — and a run
+    /// whose predecessor is still alive is refused, not queued behind,
+    /// because two runs staging one instance lose files.
     pub fn lock(&self) -> Result<InstanceLock, LibraryError> {
-        let file = self.dir.join(".lock");
-        for _ in 0..2 {
-            match fs::OpenOptions::new().write(true).create_new(true).open(&file) {
-                Ok(mut f) => {
-                    use std::io::Write;
-                    let _ = write!(f, "{}", std::process::id());
-                    return Ok(InstanceLock { file });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    let holder = fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u32>().ok());
-                    match holder {
-                        Some(pid) if pid != std::process::id() && process_alive(pid) => {
-                            return Err(LibraryError::Locked { instance: self.config.id.clone(), pid })
-                        }
-                        // Ours, gone, or unreadable: stale.
-                        _ => {
-                            let _ = fs::remove_file(&file);
-                        }
-                    }
-                }
-                Err(e) => return Err(LibraryError::io(&file, e)),
+        use std::io::Write;
+        let path = self.dir.join(".lock");
+        let held_by = fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| LibraryError::io(&path, e))?;
+        match file.try_lock() {
+            Ok(()) => {
+                let mut f = &file;
+                f.set_len(0).map_err(|e| LibraryError::io(&path, e))?;
+                let _ = writeln!(f, "{}", std::process::id());
+                Ok(InstanceLock { file: Some(file) })
             }
+            Err(std::fs::TryLockError::WouldBlock) => Err(LibraryError::Locked {
+                instance: self.config.id.clone(),
+                pid: held_by,
+            }),
+            Err(e) => Err(LibraryError::io(&path, io::Error::other(e.to_string()))),
         }
-        Err(LibraryError::io(&file, io::Error::other("could not take the lock")))
     }
 
     /// Set (or, with `None`, clear) the Wine prefix the game runs in.
@@ -286,25 +316,20 @@ impl Instance {
     }
 }
 
-/// Held while a run uses an instance; released when dropped.
+/// Held while a run uses an instance. Dropping it releases the advisory
+/// lock — implicitly when the file closes, explicitly below — and, since
+/// the lock lives with the kernel, a holder that dies by any means releases
+/// it nothing else has to clean up.
 #[derive(Debug)]
 pub struct InstanceLock {
-    file: PathBuf,
+    file: Option<File>,
 }
 
 impl Drop for InstanceLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.file);
-    }
-}
-
-/// Whether a process id is running. Linux answers through `/proc`; elsewhere
-/// a lock is assumed live, which errs toward refusing rather than racing.
-fn process_alive(pid: u32) -> bool {
-    if cfg!(target_os = "linux") {
-        Path::new("/proc").join(pid.to_string()).exists()
-    } else {
-        true
+        if let Some(f) = self.file.take() {
+            let _ = f.unlock();
+        }
     }
 }
 
@@ -317,7 +342,13 @@ pub fn mod_dir_name(compare_key: &str) -> String {
     let readable: String = compare_key
         .chars()
         .take(48)
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let readable = readable.trim_matches('.');
     let (hash, _) = eh_identity::sha256_reader(compare_key.as_bytes(), None)
@@ -335,7 +366,11 @@ impl Library {
     /// `$EH_HOME`, else `$XDG_DATA_HOME/event-horizon`, else
     /// `~/.local/share/event-horizon`.
     pub fn default_root() -> Result<PathBuf, LibraryError> {
-        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
         if let Some(p) = var("EH_HOME") {
             return Ok(p);
         }
@@ -372,15 +407,30 @@ impl Library {
     /// changes, so `(game, slug, revision)` names it exactly; a later revision
     /// is a different file beside it. Both names come from a link and from the
     /// API, so they are held to [a-z0-9] before they become a path.
-    pub fn package_path(&self, game_domain: &str, slug: &str, revision: u32) -> Result<PathBuf, LibraryError> {
+    pub fn package_path(
+        &self,
+        game_domain: &str,
+        slug: &str,
+        revision: u32,
+    ) -> Result<PathBuf, LibraryError> {
         let plain = |s: &str| {
-            !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         };
         let (game, slug) = (game_domain.to_ascii_lowercase(), slug.to_ascii_lowercase());
         if !plain(&game) || !plain(&slug) || revision == 0 {
-            return Err(LibraryError::BadPackageName(format!("{game_domain}/{slug} revision {revision}")));
+            return Err(LibraryError::BadPackageName(format!(
+                "{game_domain}/{slug} revision {revision}"
+            )));
         }
-        Ok(self.root.join("packages").join(game).join(slug).join(format!("r{revision}.ehcoll")))
+        Ok(self
+            .root
+            .join("packages")
+            .join(game)
+            .join(slug)
+            .join(format!("r{revision}.ehcoll")))
     }
 
     /// Every instance, sorted by id. A damaged `instance.json` is an error,
@@ -417,7 +467,10 @@ impl Library {
             .ok_or_else(|| LibraryError::NoGameDir(config.game_dir.clone()))?;
         for other in self.instances()? {
             if same_dir(&other.config.game_dir, &game_dir) {
-                return Err(LibraryError::GameDirTaken { game_dir, by: other.config.id.clone() });
+                return Err(LibraryError::GameDirTaken {
+                    game_dir,
+                    by: other.config.id.clone(),
+                });
             }
         }
         config.game_dir = game_dir;
@@ -451,26 +504,41 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 fn read_instance(dir: &Path) -> Result<Instance, LibraryError> {
     let file = dir.join("instance.json");
     let raw = fs::read_to_string(&file).map_err(|e| LibraryError::io(&file, e))?;
-    let value: serde_json::Value =
-        serde_json::from_str(&raw).map_err(|e| LibraryError::Corrupt(file.clone(), e.to_string()))?;
+    let value: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| LibraryError::Corrupt(file.clone(), e.to_string()))?;
     // The format is checked before anything else is interpreted.
     match value.get("format").and_then(serde_json::Value::as_u64) {
         Some(f) if f == u64::from(INSTANCE_FORMAT) => {}
         other => return Err(LibraryError::UnknownFormat(file, other)),
     }
-    let config: InstanceConfig =
-        serde_json::from_value(value).map_err(|e| LibraryError::Corrupt(file.clone(), e.to_string()))?;
-    let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let config: InstanceConfig = serde_json::from_value(value)
+        .map_err(|e| LibraryError::Corrupt(file.clone(), e.to_string()))?;
+    let folder = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if folder != config.id.as_str() {
-        return Err(LibraryError::Corrupt(file, format!("id {:?} does not match its folder {folder:?}", config.id.as_str())));
+        return Err(LibraryError::Corrupt(
+            file,
+            format!(
+                "id {:?} does not match its folder {folder:?}",
+                config.id.as_str()
+            ),
+        ));
     }
-    Ok(Instance { dir: dir.to_path_buf(), config })
+    Ok(Instance {
+        dir: dir.to_path_buf(),
+        config,
+    })
 }
 
-/// Write `instance.json` whole or not at all.
+/// Write `instance.json` whole or not at all. The temp name carries the
+/// process id: two writers of one instance are serialised by its lock, but
+/// the shared downloads store is not, and the name here is unique to the
+/// writer while it works.
 fn write_config(dir: &Path, config: &InstanceConfig) -> Result<(), LibraryError> {
     let file = dir.join("instance.json");
-    let tmp = dir.join("instance.json.eh-part");
+    let tmp = dir.join(format!("instance.json.eh-part-{}", std::process::id()));
     let json = serde_json::to_string_pretty(config).expect("instance config serialises") + "\n";
     fs::write(&tmp, json).map_err(|e| LibraryError::io(&tmp, e))?;
     fs::rename(&tmp, &file).map_err(|e| LibraryError::io(&file, e))
@@ -486,10 +554,16 @@ pub enum LibraryError {
     IdTaken(InstanceId),
     NoSuchInstance(InstanceId),
     NoGameDir(PathBuf),
-    GameDirTaken { game_dir: PathBuf, by: InstanceId },
+    GameDirTaken {
+        game_dir: PathBuf,
+        by: InstanceId,
+    },
     UnknownFormat(PathBuf, Option<u64>),
     /// Another live process holds the instance.
-    Locked { instance: InstanceId, pid: u32 },
+    Locked {
+        instance: InstanceId,
+        pid: Option<u32>,
+    },
     Corrupt(PathBuf, String),
 }
 
@@ -528,7 +602,8 @@ impl fmt::Display for LibraryError {
             Self::Corrupt(p, why) => write!(f, "{}: {why}", p.display()),
             Self::Locked { instance, pid } => write!(
                 f,
-                "instance {instance} is in use by another Event Horizon run (process {pid}); wait for it to finish"
+                "instance {instance} is in use by another Event Horizon run{}); wait for it to finish",
+                pid.map(|p| format!(" (process {p})")).unwrap_or_default()
             ),
         }
     }

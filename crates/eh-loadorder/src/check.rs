@@ -23,34 +23,86 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 const SKYRIM_SE_NATIVE: &[&str] = &[
-    "skyrim.esm", "update.esm", "dawnguard.esm", "hearthfires.esm", "dragonborn.esm",
-    "ccbgssse002-exoticarrows.esl", "ccbgssse003-zombies.esl", "ccbgssse004-ruinsedge.esl",
-    "ccbgssse006-stendarshammer.esl", "ccbgssse007-chrysamere.esl", "ccbgssse010-petdwarvenarmoredmudcrab.esl",
-    "ccbgssse014-spellpack01.esl", "ccbgssse019-staffofsheogorath.esl", "ccbgssse021-lordsmail.esl",
-    "ccmtysse001-knightsofthenine.esl", "ccqdrsse001-survivalmode.esl", "cctwbsse001-puzzledungeon.esm",
+    "skyrim.esm",
+    "update.esm",
+    "dawnguard.esm",
+    "hearthfires.esm",
+    "dragonborn.esm",
+    "ccbgssse002-exoticarrows.esl",
+    "ccbgssse003-zombies.esl",
+    "ccbgssse004-ruinsedge.esl",
+    "ccbgssse006-stendarshammer.esl",
+    "ccbgssse007-chrysamere.esl",
+    "ccbgssse010-petdwarvenarmoredmudcrab.esl",
+    "ccbgssse014-spellpack01.esl",
+    "ccbgssse019-staffofsheogorath.esl",
+    "ccbgssse021-lordsmail.esl",
+    "ccmtysse001-knightsofthenine.esl",
+    "ccqdrsse001-survivalmode.esl",
+    "cctwbsse001-puzzledungeon.esm",
     "cceejsse001-hstead.esl",
 ];
 
 const FALLOUT_4_NATIVE: &[&str] = &[
-    "fallout4.esm", "dlcrobot.esm", "dlcworkshop01.esm", "dlccoast.esm", "dlcworkshop02.esm", "dlcworkshop03.esm",
-    "dlcnukaworld.esm", "dlcultrahighresolution.esm", "ccbgsfo4001-pipboy(black).esl", "ccbgsfo4002-pipboy(blue).esl",
-    "ccbgsfo4003-pipboy(camo01).esl", "ccbgsfo4004-pipboy(camo02).esl", "ccbgsfo4006-pipboy(chrome).esl",
-    "ccbgsfo4012-pipboy(red).esl", "ccbgsfo4014-pipboy(white).esl", "ccbgsfo4016-prey.esl", "ccbgsfo4017-mauler.esl",
-    "ccbgsfo4018-gaussrifleprototype.esl", "ccbgsfo4019-chinesestealtharmor.esl",
-    "ccbgsfo4020-powerarmorskin(black).esl", "ccbgsfo4022-powerarmorskin(camo01).esl",
-    "ccbgsfo4023-powerarmorskin(camo02).esl", "ccbgsfo4025-powerarmorskin(chrome).esl", "ccbgsfo4038-horsearmor.esl",
-    "ccbgsfo4039-tunnelsnakes.esl", "ccbgsfo4041-doommarinearmor.esl", "ccbgsfo4042-bfg.esl",
-    "ccbgsfo4043-doomchainsaw.esl", "ccbgsfo4044-hellfirepowerarmor.esl", "ccbgsfo4046-tescan.esl",
-    "ccbgsfo4096-as_enclave.esl", "ccbgsfo4110-ws_enclave.esl", "ccbgsfo4115-x02.esl", "ccbgsfo4116-heavyflamer.esl",
-    "cceejfo4001-decorationpack.esl", "ccfrsfo4001-handmadeshotgun.esl", "ccfsvfo4001-modularmilitarybackpack.esl",
-    "ccfsvfo4002-midcenturymodern.esl", "ccfsvfo4007-halloween.esl", "ccotmfo4001-remnants.esl",
+    "fallout4.esm",
+    "dlcrobot.esm",
+    "dlcworkshop01.esm",
+    "dlccoast.esm",
+    "dlcworkshop02.esm",
+    "dlcworkshop03.esm",
+    "dlcnukaworld.esm",
+    "dlcultrahighresolution.esm",
+    "ccbgsfo4001-pipboy(black).esl",
+    "ccbgsfo4002-pipboy(blue).esl",
+    "ccbgsfo4003-pipboy(camo01).esl",
+    "ccbgsfo4004-pipboy(camo02).esl",
+    "ccbgsfo4006-pipboy(chrome).esl",
+    "ccbgsfo4012-pipboy(red).esl",
+    "ccbgsfo4014-pipboy(white).esl",
+    "ccbgsfo4016-prey.esl",
+    "ccbgsfo4017-mauler.esl",
+    "ccbgsfo4018-gaussrifleprototype.esl",
+    "ccbgsfo4019-chinesestealtharmor.esl",
+    "ccbgsfo4020-powerarmorskin(black).esl",
+    "ccbgsfo4022-powerarmorskin(camo01).esl",
+    "ccbgsfo4023-powerarmorskin(camo02).esl",
+    "ccbgsfo4025-powerarmorskin(chrome).esl",
+    "ccbgsfo4038-horsearmor.esl",
+    "ccbgsfo4039-tunnelsnakes.esl",
+    "ccbgsfo4041-doommarinearmor.esl",
+    "ccbgsfo4042-bfg.esl",
+    "ccbgsfo4043-doomchainsaw.esl",
+    "ccbgsfo4044-hellfirepowerarmor.esl",
+    "ccbgsfo4046-tescan.esl",
+    "ccbgsfo4096-as_enclave.esl",
+    "ccbgsfo4110-ws_enclave.esl",
+    "ccbgsfo4115-x02.esl",
+    "ccbgsfo4116-heavyflamer.esl",
+    "cceejfo4001-decorationpack.esl",
+    "ccfrsfo4001-handmadeshotgun.esl",
+    "ccfsvfo4001-modularmilitarybackpack.esl",
+    "ccfsvfo4002-midcenturymodern.esl",
+    "ccfsvfo4007-halloween.esl",
+    "ccotmfo4001-remnants.esl",
     "ccsbjfo4003-grenade.esl",
 ];
 
 const STARFIELD_NATIVE: &[&str] = &[
-    "starfield.esm", "constellation.esm", "oldmars.esm", "shatteredspace.esm", "blueprintships-starfield.esm",
-    "blueprintships-sfbgs050.esm", "sfbgs003.esm", "sfbgs004.esm", "sfbgs005.esm", "sfbgs006.esm", "sfbgs007.esm",
-    "sfbgs008.esm", "sfbgs00d.esm", "sfbgs047.esm", "sfbgs050.esm",
+    "starfield.esm",
+    "constellation.esm",
+    "oldmars.esm",
+    "shatteredspace.esm",
+    "blueprintships-starfield.esm",
+    "blueprintships-sfbgs050.esm",
+    "sfbgs003.esm",
+    "sfbgs004.esm",
+    "sfbgs005.esm",
+    "sfbgs006.esm",
+    "sfbgs007.esm",
+    "sfbgs008.esm",
+    "sfbgs00d.esm",
+    "sfbgs047.esm",
+    "sfbgs050.esm",
 ];
 
 /// What a game means by its plugins.
@@ -90,8 +142,20 @@ pub fn rules(game: SupportedGameId) -> GameRules {
             medium_bit: Some(0x400),
             regular_limit: 253,
         },
-        Fallout3 => GameRules { native: &["fallout3.esm"], ccc_file: None, light_bit: None, medium_bit: None, regular_limit: 255 },
-        Falloutnv => GameRules { native: &["falloutnv.esm"], ccc_file: None, light_bit: None, medium_bit: None, regular_limit: 255 },
+        Fallout3 => GameRules {
+            native: &["fallout3.esm"],
+            ccc_file: None,
+            light_bit: None,
+            medium_bit: None,
+            regular_limit: 255,
+        },
+        Falloutnv => GameRules {
+            native: &["falloutnv.esm"],
+            ccc_file: None,
+            light_bit: None,
+            medium_bit: None,
+            regular_limit: 255,
+        },
     }
 }
 
@@ -115,7 +179,9 @@ pub fn is_user_owned(game: SupportedGameId, lower: &str) -> bool {
     // ^cc[a-z]{2,4}(sse|fo4)\d — tried per publisher length, because "fo4"
     // holds a digit: counting letters stops inside it, the mistake that once
     // matched every Skyrim name and no Fallout 4 one.
-    let Some(rest) = lower.strip_prefix("cc") else { return false };
+    let Some(rest) = lower.strip_prefix("cc") else {
+        return false;
+    };
     let b = rest.as_bytes();
     (2..=4).any(|k| {
         b.len() > k + 3
@@ -163,13 +229,21 @@ pub enum Finding {
     MissingPlugin(String),
     /// A plugin needs a master that will not be there. `user_owned`: base
     /// game or Creation Club — the user's to own, not the collection's.
-    MissingMaster { plugin: String, master: String, user_owned: bool },
+    MissingMaster {
+        plugin: String,
+        master: String,
+        user_owned: bool,
+    },
     /// A plugin loads before a master it needs.
     MasterAfter { plugin: String, master: String },
     /// A plugin needs a master that is there but not enabled.
     MasterDisabled { plugin: String, master: String },
     /// The deployed plugin's ESL flag differs from the curator's record.
-    FlagMismatch { plugin: String, recorded: bool, actual: bool },
+    FlagMismatch {
+        plugin: String,
+        recorded: bool,
+        actual: bool,
+    },
     /// The collection deploys a plugin its order does not list (it stays off).
     NotInOrder(String),
     /// A plugin's header could not be read: its masters and flags are unknown.
@@ -180,7 +254,9 @@ impl Finding {
     /// The game would not start, or would not load what the curator tested.
     pub fn blocks(&self) -> bool {
         match self {
-            Finding::MissingPlugin(_) | Finding::MasterAfter { .. } | Finding::MasterDisabled { .. } => true,
+            Finding::MissingPlugin(_)
+            | Finding::MasterAfter { .. }
+            | Finding::MasterDisabled { .. } => true,
             Finding::MissingMaster { user_owned, .. } => !user_owned,
             _ => false,
         }
@@ -225,11 +301,25 @@ pub struct Input<'a> {
 }
 
 /// Check the curator's order against what will be in `Data/`.
-pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin::Header, eh_plugin::HeaderError>) -> Check {
+pub fn check(
+    input: &Input,
+    read: &dyn Fn(&std::path::Path) -> Result<eh_plugin::Header, eh_plugin::HeaderError>,
+) -> Check {
     let r = rules(input.game);
-    let mut out = Check { limit: r.regular_limit, ..Check::default() };
-    let available: HashMap<String, &Available> = input.available.iter().map(|a| (a.name.to_lowercase(), a)).collect();
-    let current: HashMap<String, bool> = input.current.iter().map(|(n, e)| (n.to_lowercase(), *e)).collect();
+    let mut out = Check {
+        limit: r.regular_limit,
+        ..Check::default()
+    };
+    let available: HashMap<String, &Available> = input
+        .available
+        .iter()
+        .map(|a| (a.name.to_lowercase(), a))
+        .collect();
+    let current: HashMap<String, bool> = input
+        .current
+        .iter()
+        .map(|(n, e)| (n.to_lowercase(), *e))
+        .collect();
     let mut placed: HashSet<String> = HashSet::new();
 
     // 1. What the game loads by itself, in its own order, when present.
@@ -239,8 +329,11 @@ pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin:
         }
     }
     if input.game == SupportedGameId::Starfield {
-        let mut pattern: Vec<&&Available> =
-            available.iter().filter(|(k, _)| is_native(input.game, k)).map(|(_, a)| a).collect();
+        let mut pattern: Vec<&&Available> = available
+            .iter()
+            .filter(|(k, _)| is_native(input.game, k))
+            .map(|(_, a)| a)
+            .collect();
         pattern.sort_by_key(|a| a.name.to_lowercase());
         for a in pattern {
             push(&mut out, &mut placed, &a.name, true, Origin::Native);
@@ -264,25 +357,61 @@ pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin:
             }
             continue;
         }
-        push(&mut out, &mut placed, &e.name, e.enabled, Origin::Collection);
+        push(
+            &mut out,
+            &mut placed,
+            &e.name,
+            e.enabled,
+            Origin::Collection,
+        );
     }
     // 4. Everything else in Data/: the collection's own unlisted plugins
-    //    stay off; the user's keep the state their plugins.txt gave them.
-    let mut rest: Vec<&Available> = input.available.iter().filter(|a| !placed.contains(&a.name.to_lowercase())).collect();
-    rest.sort_by_key(|a| a.name.to_lowercase());
+    //    stay off; the user's keep the state their plugins.txt gave them,
+    //    and the order of it too. The file is the user's (NS-2), the game
+    //    reads the order it spells, and sorting it would make the written
+    //    order a fact about Event Horizon rather than about the user's
+    //    setup, with invented master-order findings to match.
+    let mut rest: Vec<&Available> = input
+        .available
+        .iter()
+        .filter(|a| !placed.contains(&a.name.to_lowercase()))
+        .collect();
+    let in_file = |name: &str| {
+        input
+            .current
+            .iter()
+            .position(|(n, _)| n.to_lowercase() == name.to_lowercase())
+    };
+    rest.sort_by_key(|a| {
+        (
+            in_file(&a.name).unwrap_or(usize::MAX),
+            a.name.to_lowercase(),
+        )
+    });
     for a in rest {
         if a.from_collection {
             out.findings.push(Finding::NotInOrder(a.name.clone()));
             push(&mut out, &mut placed, &a.name, false, Origin::Collection);
         } else {
-            let on = current.get(&a.name.to_lowercase()).copied().unwrap_or(false);
+            let on = current
+                .get(&a.name.to_lowercase())
+                .copied()
+                .unwrap_or(false);
             push(&mut out, &mut placed, &a.name, on, Origin::Extra);
         }
     }
 
     // Read every header once.
-    let headers: HashMap<String, Result<eh_plugin::Header, eh_plugin::HeaderError>> =
-        out.lines.iter().map(|l| (l.name.to_lowercase(), read(&available[&l.name.to_lowercase()].path))).collect();
+    let headers: HashMap<String, Result<eh_plugin::Header, eh_plugin::HeaderError>> = out
+        .lines
+        .iter()
+        .map(|l| {
+            (
+                l.name.to_lowercase(),
+                read(&available[&l.name.to_lowercase()].path),
+            )
+        })
+        .collect();
 
     // Flags: only when the recorded values mean what this game means.
     let recorded_bit = input.light_flag_bit.unwrap_or(0x200);
@@ -305,15 +434,27 @@ pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin:
     }
 
     // Masters, and the budget, over what will actually be enabled.
-    let position: HashMap<String, usize> = out.lines.iter().enumerate().map(|(i, l)| (l.name.to_lowercase(), i)).collect();
-    let enabled: HashMap<String, bool> = out.lines.iter().map(|l| (l.name.to_lowercase(), l.enabled)).collect();
+    let position: HashMap<String, usize> = out
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.name.to_lowercase(), i))
+        .collect();
+    let enabled: HashMap<String, bool> = out
+        .lines
+        .iter()
+        .map(|l| (l.name.to_lowercase(), l.enabled))
+        .collect();
     for (i, line) in out.lines.iter().enumerate() {
         if !line.enabled {
             continue;
         }
         match &headers[&line.name.to_lowercase()] {
             Err(e) => {
-                out.findings.push(Finding::Unreadable { plugin: line.name.clone(), why: e.to_string() });
+                out.findings.push(Finding::Unreadable {
+                    plugin: line.name.clone(),
+                    why: e.to_string(),
+                });
                 out.regular += 1; // unknown counts against the budget: the safe side
             }
             Ok(h) => {
@@ -333,12 +474,14 @@ pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin:
                             master: m.clone(),
                             user_owned: is_user_owned(input.game, &lower),
                         }),
-                        Some(&p) if p > i => {
-                            out.findings.push(Finding::MasterAfter { plugin: line.name.clone(), master: m.clone() })
-                        }
-                        Some(_) if !enabled[&lower] => {
-                            out.findings.push(Finding::MasterDisabled { plugin: line.name.clone(), master: m.clone() })
-                        }
+                        Some(&p) if p > i => out.findings.push(Finding::MasterAfter {
+                            plugin: line.name.clone(),
+                            master: m.clone(),
+                        }),
+                        Some(_) if !enabled[&lower] => out.findings.push(Finding::MasterDisabled {
+                            plugin: line.name.clone(),
+                            master: m.clone(),
+                        }),
                         Some(_) => {}
                     }
                 }
@@ -351,7 +494,11 @@ pub fn check(input: &Input, read: &dyn Fn(&std::path::Path) -> Result<eh_plugin:
 /// Add a line to the order unless that plugin already has one.
 fn push(out: &mut Check, placed: &mut HashSet<String>, name: &str, enabled: bool, origin: Origin) {
     if placed.insert(name.to_lowercase()) {
-        out.lines.push(Line { name: name.to_owned(), enabled, origin });
+        out.lines.push(Line {
+            name: name.to_owned(),
+            enabled,
+            origin,
+        });
     }
 }
 

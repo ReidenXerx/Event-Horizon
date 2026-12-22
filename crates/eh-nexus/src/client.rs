@@ -34,7 +34,11 @@ pub struct NexusFile {
 
 impl fmt::Display for NexusFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/mods/{}/files/{}", self.game_domain, self.mod_id, self.file_id)
+        write!(
+            f,
+            "{}/mods/{}/files/{}",
+            self.game_domain, self.mod_id, self.file_id
+        )
     }
 }
 
@@ -88,7 +92,10 @@ pub enum NexusError {
     NotFound(String),
     /// 429. Carries the limits Nexus reported, so the message can say when.
     RateLimited(RateLimits),
-    Http { status: u16, message: String },
+    Http {
+        status: u16,
+        message: String,
+    },
     /// The API answered with something that is not what it documents.
     Unexpected(String),
     Transport(String),
@@ -100,10 +107,17 @@ pub enum NexusError {
     /// A complete download whose bytes are not the ones the manifest names.
     /// NOT retried on another mirror: the file Nexus serves is different,
     /// and a second copy of it would be just as wrong.
-    HashMismatch { file: String, expected: String, got: String },
+    HashMismatch {
+        file: String,
+        expected: String,
+        got: String,
+    },
     /// A complete download the caller's check refused — e.g. a collection
     /// file that is not a readable package. Not retried on another mirror.
-    Rejected { file: String, why: String },
+    Rejected {
+        file: String,
+        why: String,
+    },
 }
 
 impl fmt::Display for NexusError {
@@ -202,10 +216,12 @@ impl Client {
             file.game_domain, file.mod_id, file.file_id
         );
         let body = self.api_get(&path, true)?;
-        let links: Vec<CdnLink> =
-            serde_json::from_str(&body).map_err(|e| NexusError::Unexpected(format!("download_link: {e}")))?;
+        let links: Vec<CdnLink> = serde_json::from_str(&body)
+            .map_err(|e| NexusError::Unexpected(format!("download_link: {e}")))?;
         if links.is_empty() {
-            return Err(NexusError::Unexpected(format!("{file}: no download mirrors offered")));
+            return Err(NexusError::Unexpected(format!(
+                "{file}: no download mirrors offered"
+            )));
         }
         Ok(links)
     }
@@ -231,7 +247,12 @@ impl Client {
             task.message("checking the copy already on disk");
             let (sha, bytes) = sha256_file(dest, None)?;
             if sha == expected_sha256 {
-                return Ok(Fetched { path: dest.to_path_buf(), sha256: sha, bytes, via: None });
+                return Ok(Fetched {
+                    path: dest.to_path_buf(),
+                    sha256: sha,
+                    bytes,
+                    via: None,
+                });
             }
         }
         if let Some(parent) = dest.parent() {
@@ -254,13 +275,19 @@ impl Client {
 
     /// Which revision of a collection a link names, and where its file is.
     /// Without a revision in the link, the latest published one.
-    pub fn collection_revision(&self, link: &CollectionLink) -> Result<CollectionRevision, NexusError> {
+    pub fn collection_revision(
+        &self,
+        link: &CollectionLink,
+    ) -> Result<CollectionRevision, NexusError> {
         let mut variables = serde_json::json!({ "slug": link.slug, "viewAdultContent": true });
         if let Some(r) = link.revision {
             variables["revision"] = serde_json::json!(r);
         }
         let data = self.graphql(REVISION_QUERY, variables)?;
-        let raw = data.get("collectionRevision").cloned().unwrap_or(serde_json::Value::Null);
+        let raw = data
+            .get("collectionRevision")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
         if raw.is_null() {
             return Err(NexusError::NotFound(format!("{link}")));
         }
@@ -289,12 +316,21 @@ impl Client {
     }
 
     /// The download mirrors for a collection revision's file.
-    pub fn collection_download_links(&self, rev: &CollectionRevision) -> Result<Vec<CdnLink>, NexusError> {
+    pub fn collection_download_links(
+        &self,
+        rev: &CollectionRevision,
+    ) -> Result<Vec<CdnLink>, NexusError> {
         // The key goes to this path, so it must be a path on the API host and
         // nothing that could make it another host.
         let p = rev.download_link.as_str();
-        if !p.starts_with('/') || p.starts_with("//") || p.contains("://") || p.chars().any(|c| c.is_control() || c == ' ') {
-            return Err(NexusError::Unexpected(format!("refusing an odd download link path {p:?}")));
+        if !p.starts_with('/')
+            || p.starts_with("//")
+            || p.contains("://")
+            || p.chars().any(|c| c.is_control() || c == ' ')
+        {
+            return Err(NexusError::Unexpected(format!(
+                "refusing an odd download link path {p:?}"
+            )));
         }
         #[derive(serde::Deserialize)]
         struct Links {
@@ -304,9 +340,17 @@ impl Client {
         let body = self.api_get(p, false)?;
         let l: Links = serde_json::from_str(&body)
             .map_err(|e| NexusError::Unexpected(format!("collection download_link: {e}")))?;
-        let links: Vec<CdnLink> = l.download_links.unwrap_or_default().into_iter().chain(l.download_link).collect();
+        let links: Vec<CdnLink> = l
+            .download_links
+            .unwrap_or_default()
+            .into_iter()
+            .chain(l.download_link)
+            .collect();
         if links.is_empty() {
-            return Err(NexusError::Unexpected(format!("{}: no download mirrors offered", rev.slug)));
+            return Err(NexusError::Unexpected(format!(
+                "{}: no download mirrors offered",
+                rev.slug
+            )));
         }
         Ok(links)
     }
@@ -327,7 +371,12 @@ impl Client {
     ) -> Result<Fetched, NexusError> {
         if dest.is_file() && check(dest).is_ok() {
             let (sha, bytes) = sha256_file(dest, None)?;
-            return Ok(Fetched { path: dest.to_path_buf(), sha256: sha, bytes, via: None });
+            return Ok(Fetched {
+                path: dest.to_path_buf(),
+                sha256: sha,
+                bytes,
+                via: None,
+            });
         }
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
@@ -335,7 +384,10 @@ impl Client {
         let label = format!("{} revision {}", rev.slug, rev.revision_number);
         let links = self.collection_download_links(rev)?;
         self.fetch_via(links, dest, task, &|part, _| {
-            check(part).map_err(|why| NexusError::Rejected { file: label.clone(), why })
+            check(part).map_err(|why| NexusError::Rejected {
+                file: label.clone(),
+                why,
+            })
         })
     }
 
@@ -380,7 +432,11 @@ impl Client {
 
     /// POST a GraphQL query to `/v2/graphql` with the key, and return `data`.
     /// GraphQL reports failures inside a 200; those become errors here.
-    fn graphql(&self, query: &str, variables: serde_json::Value) -> Result<serde_json::Value, NexusError> {
+    fn graphql(
+        &self,
+        query: &str,
+        variables: serde_json::Value,
+    ) -> Result<serde_json::Value, NexusError> {
         let body = serde_json::json!({ "query": query, "variables": variables }).to_string();
         let resp = self
             .api
@@ -397,13 +453,25 @@ impl Client {
             *slot = Some(limits.clone());
         }
         let v: serde_json::Value = match status {
-            200..=299 => serde_json::from_str(&text).map_err(|e| NexusError::Unexpected(format!("graphql: {e}")))?,
+            200..=299 => serde_json::from_str(&text)
+                .map_err(|e| NexusError::Unexpected(format!("graphql: {e}")))?,
             _ => return Err(map_status(status, &text, false, limits)),
         };
-        if let Some(errors) = v.get("errors").and_then(|e| e.as_array()).filter(|e| !e.is_empty()) {
+        if let Some(errors) = v
+            .get("errors")
+            .and_then(|e| e.as_array())
+            .filter(|e| !e.is_empty())
+        {
             let first = &errors[0];
-            let message = first.get("message").and_then(|m| m.as_str()).unwrap_or("GraphQL error").to_owned();
-            let code = first.pointer("/extensions/code").and_then(|c| c.as_str()).unwrap_or("");
+            let message = first
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("GraphQL error")
+                .to_owned();
+            let code = first
+                .pointer("/extensions/code")
+                .and_then(|c| c.as_str())
+                .unwrap_or("");
             return Err(match code {
                 "NOT_FOUND" => NexusError::NotFound(message),
                 "UNAUTHENTICATED" => NexusError::InvalidKey(message),
@@ -442,7 +510,11 @@ impl Client {
     /// personal, so reasons name the host, never the URL.
     fn download_to(&self, uri: &str, part: &Path, task: &Task) -> Result<(String, u64), String> {
         let host = host_of(uri);
-        let resp = self.cdn.get(uri).call().map_err(|e| format!("{host}: {e}"))?;
+        let resp = self
+            .cdn
+            .get(uri)
+            .call()
+            .map_err(|e| format!("{host}: {e}"))?;
         let status = resp.status().as_u16();
         if !(200..=299).contains(&status) {
             return Err(format!("{host}: HTTP {status}"));
@@ -466,12 +538,19 @@ impl Client {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(format!("{host}: transfer interrupted: {e}")),
             };
-            writer.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", part.display()))?;
+            writer
+                .write_all(&buf[..n])
+                .map_err(|e| format!("{}: {e}", part.display()))?;
             task.advance(n as u64);
         }
-        let (inner, sha, bytes) = writer.finish().map_err(|e| format!("{}: {e}", part.display()))?;
-        let file = inner.into_inner().map_err(|e| format!("{}: {}", part.display(), e.error()))?;
-        file.sync_all().map_err(|e| format!("{}: {e}", part.display()))?;
+        let (inner, sha, bytes) = writer
+            .finish()
+            .map_err(|e| format!("{}: {e}", part.display()))?;
+        let file = inner
+            .into_inner()
+            .map_err(|e| format!("{}: {}", part.display(), e.error()))?;
+        file.sync_all()
+            .map_err(|e| format!("{}: {e}", part.display()))?;
         // A backstop: ureq already fails a body that ends short of its
         // Content-Length (the truncation test passes without this line). It
         // stays because a whole file and a truncated one differ ONLY here,
@@ -489,7 +568,10 @@ impl Client {
 fn read_api_response(resp: Response<Body>) -> Result<(u16, String, RateLimits), NexusError> {
     let limits = rate_limits_of(&resp);
     let status = resp.status().as_u16();
-    let body = resp.into_body().read_to_string().map_err(|e| NexusError::Transport(e.to_string()))?;
+    let body = resp
+        .into_body()
+        .read_to_string()
+        .map_err(|e| NexusError::Transport(e.to_string()))?;
     Ok((status, body, limits))
 }
 
@@ -505,7 +587,10 @@ fn map_status(status: u16, body: &str, is_download_link: bool, limits: RateLimit
         300..=399 => NexusError::Unexpected(format!(
             "HTTP {status} redirect from the API; not followed, so the key stays with Nexus"
         )),
-        _ => NexusError::Http { status, message: message_of(body) },
+        _ => NexusError::Http {
+            status,
+            message: message_of(body),
+        },
     }
 }
 
@@ -528,8 +613,14 @@ fn agent(max_redirects: u32) -> ureq::Agent {
 }
 
 fn part_path(dest: &Path) -> PathBuf {
-    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    dest.with_file_name(format!("{name}.eh-part"))
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // The downloads store is shared across instances, which do not lock each
+    // other: the temp name carries this process's id so two downloads cannot
+    // take each other's half-written file for their own.
+    dest.with_file_name(format!("{name}.eh-part-{}", std::process::id()))
 }
 
 fn host_of(uri: &str) -> String {
@@ -551,7 +642,12 @@ fn message_of(body: &str) -> String {
 }
 
 fn rate_limits_of(resp: &Response<Body>) -> RateLimits {
-    let h = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let h = |name: &str| {
+        resp.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    };
     RateLimits {
         daily_remaining: h("x-rl-daily-remaining").and_then(|v| v.parse().ok()),
         hourly_remaining: h("x-rl-hourly-remaining").and_then(|v| v.parse().ok()),
@@ -566,7 +662,10 @@ mod tests {
 
     #[test]
     fn hosts_are_named_without_their_signed_query() {
-        assert_eq!(host_of("https://cf-files.nexus-cdn.com/a/b.7z?md5=x&expires=1"), "cf-files.nexus-cdn.com");
+        assert_eq!(
+            host_of("https://cf-files.nexus-cdn.com/a/b.7z?md5=x&expires=1"),
+            "cf-files.nexus-cdn.com"
+        );
         assert_eq!(host_of("http://127.0.0.1:9/x"), "127.0.0.1:9");
     }
 }

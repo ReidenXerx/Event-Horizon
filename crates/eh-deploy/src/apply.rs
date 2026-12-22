@@ -139,6 +139,13 @@ impl Store {
             .map_err(|e| ApplyError::Io(self.journal.clone(), e))?;
         journal
             .flush()
+            .map_err(|e| ApplyError::Io(self.journal.clone(), e))?;
+        // To disk before the step it backs: a backup whose rename persisted
+        // without its journal line is a vanished original, recorded nowhere
+        // and restored by no run (NS-2). Page cache alone does not keep the
+        // promise the journal makes.
+        journal
+            .sync_all()
             .map_err(|e| ApplyError::Io(self.journal.clone(), e))
     }
 
@@ -146,12 +153,15 @@ impl Store {
     /// deployed — and drop any journal it absorbed.
     pub(crate) fn replace(&self, record: &Record) -> Result<(), ApplyError> {
         if record.files.is_empty() && record.backups.is_empty() && record.created_dirs.is_empty() {
+            // Journal first: a stale-but-real record replays benignly on the
+            // next load, while a journal replayed onto a missing record makes
+            // a ghost deployment out of thin air (NS-2).
+            let _ = fs::remove_file(&self.journal);
             match fs::remove_file(&self.record) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(ApplyError::Io(self.record.clone(), e)),
             }
-            let _ = fs::remove_file(&self.journal);
             return Ok(());
         }
         self.finish(record)

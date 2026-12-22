@@ -7,6 +7,7 @@
 
 use eh_archive::{extract, ArchiveError, Format, RefusalReason};
 use eh_progress::{Progress, Unit};
+use std::fs;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -268,4 +269,39 @@ fn progress_learns_the_total_late_and_advances_once_per_entry() {
     );
     let advances = events.iter().filter(|e| matches!(e, Event::Advance { .. })).count();
     assert_eq!(advances, 3, "one per entry, including refused ones");
+}
+
+#[test]
+fn an_archive_bigger_than_its_budget_is_refused_before_a_byte_is_written() {
+    let d = tempfile::tempdir().unwrap();
+    let zip = d.path().join("three files.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+    let o = zip::write::FileOptions::<()>::default();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        z.start_file(name, o).unwrap();
+        z.write_all(b"payload").unwrap();
+    }
+    z.finish().unwrap();
+    let target = d.path().join("out");
+    let t = Progress::silent().task("t", None, Unit::Files);
+
+    // Too many entries for the budget: refused on the container's own count.
+    let v = eh_archive::extract_under(&zip, &target, &t, eh_archive::Budget { entries: 2, bytes: 1 << 40 });
+    assert!(
+        matches!(v, Err(eh_archive::ArchiveError::TooManyEntries { entries: 3, limit: 2 })),
+        "{v:?}"
+    );
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0, "nothing was written");
+
+    // Too many bytes: refused on the declared sizes, again before writing.
+    let v = eh_archive::extract_under(&zip, &target, &t, eh_archive::Budget { entries: 10, bytes: 4 });
+    assert!(
+        matches!(v, Err(eh_archive::ArchiveError::UnpackedTooLarge { so_far: Some(21), limit: 4 })),
+        "{v:?}"
+    );
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0, "nothing was written");
+
+    // A generous budget extracts as `extract` does.
+    let v = eh_archive::extract_under(&zip, &target, &t, eh_archive::Budget { entries: 10, bytes: 10_000 }).unwrap();
+    assert_eq!(v.files, 3);
 }

@@ -72,12 +72,34 @@ pub enum ArchiveError {
     /// a damaged or truncated download, which is a different problem from a
     /// mod that installed wrongly — and only one of them is fixed by
     /// downloading it again.
-    Unrecognised { head: Vec<u8> },
+    Unrecognised {
+        head: Vec<u8>,
+    },
     /// Recognised, but this build cannot read it. Distinct from corruption:
     /// the user needs a different binary, not a different file.
-    Unsupported { format: Format, why: String },
+    Unsupported {
+        format: Format,
+        why: String,
+    },
     /// Recognised and readable, but the backend failed partway.
-    Backend { format: Format, why: String },
+    Backend {
+        format: Format,
+        why: String,
+    },
+    /// More entries than any mod can need. Refused before anything is
+    /// written.
+    TooManyEntries {
+        entries: usize,
+        limit: usize,
+    },
+    /// Output that no mod can need: a decompression bomb, by its own math
+    /// when the container declares it and by the bytes on disk when it lied.
+    /// Some output may exist past this error — the caller's temp it was
+    /// written to is the caller's to clean up.
+    UnpackedTooLarge {
+        so_far: Option<u64>,
+        limit: u64,
+    },
 }
 
 impl fmt::Display for ArchiveError {
@@ -93,6 +115,20 @@ impl fmt::Display for ArchiveError {
             ArchiveError::Backend { format, why } => {
                 write!(f, "{} reader failed: {why}", format.as_str())
             }
+            ArchiveError::TooManyEntries { entries, limit } => write!(
+                f,
+                "this archive holds {entries} entries, more than any mod can ({limit}); nothing was extracted"
+            ),
+            ArchiveError::UnpackedTooLarge { so_far, limit } => match so_far {
+                Some(declared) => write!(
+                    f,
+                    "this archive declares {declared} unpacked, more than any mod can ({limit}); nothing was extracted"
+                ),
+                None => write!(
+                    f,
+                    "the archive has unpacked past {limit} bytes — no mod needs that; extraction stopped"
+                ),
+            },
         }
     }
 }
@@ -117,7 +153,37 @@ impl From<std::io::Error> for ArchiveError {
 /// `dest` is created if absent. The entry count is not known until the
 /// container's directory has been read, so `task` starts indeterminate and
 /// gains a total partway through — see [`eh_progress::Task::set_total`].
+/// A hostile archive that names — or delivers — far more than any mod can.
+/// Declared sizes are refused before a byte is written; the writer's own
+/// tally stands behind declarations that lie.
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    pub entries: usize,
+    pub bytes: u64,
+}
+
+impl Budget {
+    /// Shipped collections have been seen at 10.3 GiB and unpacked far
+    /// larger; these bounds sit far above any real mod and far below
+    /// anything a decompression bomb asks for.
+    pub const DEFAULT: Self = Self {
+        entries: 250_000,
+        bytes: 512 * 1024 * 1024 * 1024,
+    };
+}
+
 pub fn extract(archive: &Path, dest: &Path, task: &Task) -> Result<Extraction, ArchiveError> {
+    extract_under(archive, dest, task, Budget::DEFAULT)
+}
+
+/// [`extract`] with explicit bounds — for tests, and for a caller that
+/// knows its caller better than the default does.
+pub fn extract_under(
+    archive: &Path,
+    dest: &Path,
+    task: &Task,
+    budget: Budget,
+) -> Result<Extraction, ArchiveError> {
     let (format, head) = format::detect(archive)?;
     let Some(format) = format else {
         return Err(ArchiveError::Unrecognised { head });
@@ -126,8 +192,8 @@ pub fn extract(archive: &Path, dest: &Path, task: &Task) -> Result<Extraction, A
     task.message(format!("reading {} archive", format.as_str()));
 
     match format {
-        Format::Zip => backends::zip::extract(archive, dest, task),
-        Format::SevenZip => backends::sevenz::extract(archive, dest, task),
+        Format::Zip => backends::zip::extract(archive, dest, task, budget),
+        Format::SevenZip => backends::sevenz::extract(archive, dest, task, budget),
         Format::Rar => backends::rar::extract(archive, dest, task),
     }
 }

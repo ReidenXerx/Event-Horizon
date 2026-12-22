@@ -7,6 +7,3 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ehcoll = { workspace = true }
-eh-identity = { workspace = true }
-eh-progress = { workspace = true }

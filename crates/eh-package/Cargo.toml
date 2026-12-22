@@ -8,10 +8,18 @@ rust-version.workspace = true
 
 [dependencies]
 ehcoll = { workspace = true }
+# Deliberate even though unused: eh-archive and this crate share one `zip`,
+# and depending on it here keeps their feature sets unified, so exactly one
+# zip reader is linked (and a package with a zstd entry reads the same way
+# both sides). The unused-dependency lint is told to leave it alone.
 eh-archive = { workspace = true }
-# Same backend and features as eh-archive, so one zip reader is linked.
 zip = { version = "8", default-features = false, features = ["deflate", "deflate64", "bzip2", "lzma", "zstd"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
 serde_json = "1.0.151"
+
+# The unused-dependency lint stays quiet about the eh-archive line above:
+# it is there on purpose, to keep exactly one zip reader and its features.
+[lints.cargo]
+unused_dependencies = "allow"

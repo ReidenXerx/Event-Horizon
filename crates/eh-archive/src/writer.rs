@@ -4,7 +4,7 @@
 
 use crate::format::Format;
 use crate::safety::{safe_join, CaseCollision, CaseWatch, RefusalReason};
-use crate::{Extraction, Refusal};
+use crate::{Budget, Extraction, Refusal};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Writer {
@@ -16,10 +16,11 @@ pub(crate) struct Writer {
     refused: Vec<Refusal>,
     collisions: Vec<CaseCollision>,
     watch: CaseWatch,
+    budget: Budget,
 }
 
 impl Writer {
-    pub(crate) fn new(dest: &Path, via: Format) -> Self {
+    pub(crate) fn new(dest: &Path, via: Format, budget: Budget) -> Self {
         Self {
             dest: dest.to_path_buf(),
             via,
@@ -29,6 +30,7 @@ impl Writer {
             refused: Vec::new(),
             collisions: Vec::new(),
             watch: CaseWatch::new(),
+            budget,
         }
     }
 
@@ -41,7 +43,10 @@ impl Writer {
         match safe_join(&self.dest, raw) {
             Ok(path) => Some(path),
             Err(why) => {
-                self.refused.push(Refusal { raw: raw.to_owned(), why });
+                self.refused.push(Refusal {
+                    raw: raw.to_owned(),
+                    why,
+                });
                 None
             }
         }
@@ -62,9 +67,19 @@ impl Writer {
         Ok(())
     }
 
-    pub(crate) fn wrote_file(&mut self, bytes: u64) {
+    /// Tally a written file against the budget. The declared sizes were
+    /// checked before anything was written; this settles an archive whose
+    /// declarations lied.
+    pub(crate) fn wrote_file(&mut self, bytes: u64) -> Result<(), crate::ArchiveError> {
         self.files += 1;
         self.bytes += bytes;
+        if self.bytes > self.budget.bytes {
+            return Err(crate::ArchiveError::UnpackedTooLarge {
+                so_far: Some(self.bytes),
+                limit: self.budget.bytes,
+            });
+        }
+        Ok(())
     }
 
     pub(crate) fn finish(self) -> Extraction {

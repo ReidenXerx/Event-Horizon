@@ -220,6 +220,13 @@ fn curator_expectations(
     expected_by
 }
 
+/// Whether deploying now would be allowed, and by the same gate `deploy`
+/// itself applies — `deploy --dry-run` answers with this, so a preview and
+/// the run it previews cannot drift into disagreeing about "deployable".
+pub fn deployable(preview: &DeployPreview, check: &eh_deploy::Preflight) -> bool {
+    preview.plan.is_deployable() && preview.unstaged.is_empty() && check.is_clear()
+}
+
 /// Deploy the instance's collection into its game folder, as hardlinks.
 /// Refuses unless every mod is staged and pre-flight is clear.
 pub fn deploy(instance: &eh_library::Instance, task: &Task) -> Result<Deployed, EngineError> {
@@ -1021,6 +1028,9 @@ pub fn stage_into_instance(
     extra_sources: &[&Path],
     task: &Task,
 ) -> Result<Staged, EngineError> {
+    // Staging replaces folders and receipts in the instance; two runs would
+    // race them exactly like two installs would.
+    let _lock = instance.lock().map_err(EngineError::Library)?;
     if manifest.game.id != instance.config().game {
         return Err(EngineError::WrongGame {
             instance: instance.id().clone(),

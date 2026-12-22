@@ -57,18 +57,31 @@ pub fn missing(library: &Library, instance: &Instance) -> Result<Vec<Wanted>, En
     let (manifest, _) = instance_manifest(instance)?;
     let mut mods: Vec<&EhcollMod> = manifest.mods.iter().collect();
     mods.sort_by_key(|m| m.state.install_order);
-    Ok(mods.into_iter().filter_map(|m| wanted(library, instance, m)).collect())
+    Ok(mods
+        .into_iter()
+        .filter_map(|m| wanted(library, instance, m))
+        .collect())
 }
 
 fn wanted(library: &Library, instance: &Instance, m: &EhcollMod) -> Option<Wanted> {
-    let ModSource::External(src) = &m.source else { return None };
+    let ModSource::External(src) = &m.source else {
+        return None;
+    };
     if src.bundled {
         return None;
     }
-    let staged = fingerprint(m)
-        .is_some_and(|fp| instance.staged_fingerprint(&m.compare_key).as_deref() == Some(fp.as_str()));
-    let have = src.sha256.as_deref().and_then(|s| supplied_archive(library, s)).is_some()
-        || instance.supplied_sha(&m.compare_key).and_then(|s| supplied_archive(library, &s)).is_some();
+    let staged = fingerprint(m).is_some_and(|fp| {
+        instance.staged_fingerprint(&m.compare_key).as_deref() == Some(fp.as_str())
+    });
+    let have = src
+        .sha256
+        .as_deref()
+        .and_then(|s| supplied_archive(library, s))
+        .is_some()
+        || instance
+            .supplied_sha(&m.compare_key)
+            .and_then(|s| supplied_archive(library, &s))
+            .is_some();
     if staged || have {
         return None;
     }
@@ -96,15 +109,28 @@ pub fn find_mod_by_query<'m>(
         return missing_list
             .get(n.wrapping_sub(1))
             .and_then(|w| by_key(&w.compare_key))
-            .ok_or_else(|| EngineError::NoSuchMod(format!("#{n} (the list from `eh missing` has {})", missing_list.len())));
+            .ok_or_else(|| {
+                EngineError::NoSuchMod(format!(
+                    "#{n} (the list from `eh missing` has {})",
+                    missing_list.len()
+                ))
+            });
     }
     if let Some(m) = by_key(q) {
         return Ok(m);
     }
     let lower = q.to_lowercase();
-    let exact: Vec<&EhcollMod> = manifest.mods.iter().filter(|m| m.name.to_lowercase() == lower).collect();
+    let exact: Vec<&EhcollMod> = manifest
+        .mods
+        .iter()
+        .filter(|m| m.name.to_lowercase() == lower)
+        .collect();
     let hits = if exact.is_empty() {
-        manifest.mods.iter().filter(|m| m.name.to_lowercase().contains(&lower)).collect()
+        manifest
+            .mods
+            .iter()
+            .filter(|m| m.name.to_lowercase().contains(&lower))
+            .collect()
     } else {
         exact
     };
@@ -113,7 +139,10 @@ pub fn find_mod_by_query<'m>(
         [] => Err(EngineError::NoSuchMod(q.to_owned())),
         many => Err(EngineError::AmbiguousMod {
             query: q.to_owned(),
-            candidates: many.iter().map(|m| (m.name.clone(), m.compare_key.clone())).collect(),
+            candidates: many
+                .iter()
+                .map(|m| (m.name.clone(), m.compare_key.clone()))
+                .collect(),
         }),
     }
 }
@@ -139,17 +168,30 @@ pub fn feed(
     file: &Path,
     task: &Task,
 ) -> Result<Fed, EngineError> {
+    // Feeding records into the instance and the shared store; a concurrent
+    // install or feed would race both.
+    let _lock = instance.lock().map_err(EngineError::Library)?;
     let ModSource::External(src) = &m.source else {
-        return Err(EngineError::NotUserSupplied(m.name.clone(), "it is downloaded from Nexus"));
+        return Err(EngineError::NotUserSupplied(
+            m.name.clone(),
+            "it is downloaded from Nexus",
+        ));
     };
     if src.bundled {
-        return Err(EngineError::NotUserSupplied(m.name.clone(), "the collection carries its files"));
+        return Err(EngineError::NotUserSupplied(
+            m.name.clone(),
+            "the collection carries its files",
+        ));
     }
     if !file.is_file() {
-        return Err(EngineError::Io(file.to_path_buf(), std::io::Error::other("not a file")));
+        return Err(EngineError::Io(
+            file.to_path_buf(),
+            std::io::Error::other("not a file"),
+        ));
     }
     let hashing = task.child("hash", None, Unit::Bytes);
-    let (sha, _) = eh_identity::sha256_file(file, Some(&hashing)).map_err(|e| EngineError::Io(file.to_path_buf(), e))?;
+    let (sha, _) = eh_identity::sha256_file(file, Some(&hashing))
+        .map_err(|e| EngineError::Io(file.to_path_buf(), e))?;
     hashing.done();
 
     if src.sha256.as_deref() == Some(sha.as_str()) {
@@ -167,14 +209,19 @@ pub fn feed(
     let _ = fs::remove_dir_all(&probe);
     let result = (|| {
         let extracting = task.child("open", None, Unit::Files);
-        eh_archive::extract(file, &probe, &extracting).map_err(|e| EngineError::Damaged(file.to_path_buf(), e.to_string()))?;
+        eh_archive::extract(file, &probe, &extracting)
+            .map_err(|e| EngineError::Damaged(file.to_path_buf(), e.to_string()))?;
         extracting.done();
         let mut index = eh_fomod::ContentIndex::new();
         let hashing = task.child("compare", None, Unit::Bytes);
-        index.add_tree(&probe, &hashing).map_err(|e| EngineError::Io(probe.clone(), e))?;
+        index
+            .add_tree(&probe, &hashing)
+            .map_err(|e| EngineError::Io(probe.clone(), e))?;
         let mirror = package_dir.join("mirror");
         if mirror.is_dir() {
-            index.add_tree(&mirror, &hashing).map_err(|e| EngineError::Io(mirror.clone(), e))?;
+            index
+                .add_tree(&mirror, &hashing)
+                .map_err(|e| EngineError::Io(mirror.clone(), e))?;
         }
         hashing.done();
         Ok(eh_fomod::plan(files, &index))
@@ -192,8 +239,13 @@ pub fn feed(
         });
     }
     store(library, file, &sha)?;
-    instance.record_supplied(&m.compare_key, &sha).map_err(EngineError::Library)?;
-    Ok(Fed::Equivalent { sha256: sha, files: plan.len() })
+    instance
+        .record_supplied(&m.compare_key, &sha)
+        .map_err(EngineError::Library)?;
+    Ok(Fed::Equivalent {
+        sha256: sha,
+        files: plan.len(),
+    })
 }
 
 /// What feeding a whole folder did.
@@ -208,7 +260,13 @@ pub struct FedFolder {
 /// Hash every file directly in `dir` and take in each one that is exactly
 /// the archive a waiting mod names. Only exact matches: a different archive
 /// needs the mod named, so the check above can say what it lacks.
-pub fn feed_folder(library: &Library, instance: &Instance, dir: &Path, task: &Task) -> Result<FedFolder, EngineError> {
+pub fn feed_folder(
+    library: &Library,
+    instance: &Instance,
+    dir: &Path,
+    task: &Task,
+) -> Result<FedFolder, EngineError> {
+    let _lock = instance.lock().map_err(EngineError::Library)?;
     let wanted: Vec<Wanted> = missing(library, instance)?;
     let mut by_sha = std::collections::HashMap::new();
     for w in &wanted {
@@ -228,7 +286,9 @@ pub fn feed_folder(library: &Library, instance: &Instance, dir: &Path, task: &Ta
     entries.sort();
     let hashing = task.child("hash files", None, Unit::Bytes);
     for path in entries {
-        let Ok((sha, _)) = eh_identity::sha256_file(&path, Some(&hashing)) else { continue };
+        let Ok((sha, _)) = eh_identity::sha256_file(&path, Some(&hashing)) else {
+            continue;
+        };
         out.files_hashed += 1;
         if let Some(name) = by_sha.remove(&sha) {
             store(library, &path, &sha)?;
@@ -247,15 +307,28 @@ fn store(library: &Library, file: &Path, sha: &str) -> Result<PathBuf, EngineErr
     if supplied_archive(library, sha).is_some() {
         return Ok(dest);
     }
-    let tmp = dest.with_extension("eh-part");
+    // Shared store, not one instance's: the temp name is unique to this
+    // process so two instances feeding at once cannot write through each
+    // other's half-taken file.
+    let tmp = dest.with_file_name(format!(
+        "{}.eh-part-{}",
+        dest.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
     let _ = fs::remove_file(&tmp);
     if fs::hard_link(file, &tmp).is_err() {
         fs::copy(file, &tmp).map_err(|e| EngineError::Io(tmp.clone(), e))?;
     }
-    let (got, _) = eh_identity::sha256_file(&tmp, None).map_err(|e| EngineError::Io(tmp.clone(), e))?;
+    let (got, _) =
+        eh_identity::sha256_file(&tmp, None).map_err(|e| EngineError::Io(tmp.clone(), e))?;
     if got != sha {
         let _ = fs::remove_file(&tmp);
-        return Err(EngineError::Unexpected(format!("{} changed while it was being taken in", file.display())));
+        return Err(EngineError::Unexpected(format!(
+            "{} changed while it was being taken in",
+            file.display()
+        )));
     }
     fs::rename(&tmp, &dest).map_err(|e| EngineError::Io(dest.clone(), e))?;
     Ok(dest)

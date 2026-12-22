@@ -45,8 +45,10 @@ fn unpack(archive: &Path, dest: &Path) -> ExitCode {
             if result.refused.is_empty() {
                 ExitCode::SUCCESS
             } else {
-                // Something in the archive tried to write outside the target.
-                ExitCode::from(3)
+                // Something in the archive tried to write outside the target:
+                // a data problem, same class as a manifest naming paths that
+                // do not exist.
+                ExitCode::from(65)
             }
         }
         Err(e) => {
@@ -58,60 +60,67 @@ fn unpack(archive: &Path, dest: &Path) -> ExitCode {
 }
 
 fn usage() {
-    eprintln!(
-        "eh <subcommand>\n\n\
-           verify [--quick] [--fix]  check every deployed (or staged) file against the curator's\n\
-                                     hashes; --quick checks sizes only; --fix marks mods with\n\
-                                     wrong files to be staged again by `eh install`\n\
-           unpack <archive> <dest>   extract a zip/7z archive\n\
-           nexus whoami              check the Nexus API key and say whose it is\n\
-           nexus fetch <game> <modId> <fileId> <sha256> <dest-file>\n\
-                                     download one file, verified (Premium key)\n\
-           collection info <link>    which collection and revision a Nexus link names\n\
-           collection fetch <link>   download its package into the library (free accounts too)\n\
-           package inspect <file.ehcoll>\n\
-                                     what a collection package holds, and what can be installed\n\
-           instance create <name> <game> <game-dir> [--prefix <path>]\n\
-                                     one modpack on one game install (game: fallout4, skyrimse, ...)\n\
-           instance list             the instances, their games and modpacks\n\
-           instance show [<name>]    where an instance's game keeps plugins.txt and its INIs\n\
-           instance set-prefix <name> <path>\n\
-                                     the Wine prefix the game runs in (Steam's is found by itself)\n\
-           install <instance> [<package.ehcoll | collection link>]\n\
-                                     download and stage every mod (Premium key for Nexus mods);\n\
-                                     without a package, continue the one installed last\n\
-           missing                   mods you have to download yourself, numbered\n\
-           download <mod>            open that mod's download page (alias: open)\n\
-           feed <mod> <file>         take the file you downloaded for a mod\n\
-           feed <folder>             take every file in a folder that a mod is waiting for\n\
-                                     (<mod> is a name, part of one, a compare key, or a number\n\
-                                      from `eh missing`; add --instance <name> with several)\n\
-           deploy --dry-run [--conflicts]
-                                     show what deploying would put where and who wins each conflict,
-                                     plus the plugin order it would write to plugins.txt
-           deploy --yes              hardlink the collection into the game folder (files already
-                                     there are backed up first; files a new revision dropped are
-                                     taken out again), then write the curator's plugin order to
-                                     plugins.txt when the collection pins one and it is clear
-           purge --dry-run          what purge would take out and put back, before anything is touched
-           purge --yes              take the whole deployment out, put every backup back and put
-                                     your own plugins.txt back
-           loadorder --dry-run [--all]
-                                     check the curator's plugin order against what will be in Data/
-           loadorder --yes           write that order to the game's plugins.txt again — deploy writes
-                                     it too; this is the repair after a sort moved it (yours is kept)
-           loadorder --restore --yes put your own plugins.txt back\n\
-           stage <instance> <manifest.json> <compareKey> <archive> [--source <dir>]...\n\
-                                     rebuild one mod's staging from its archive, by content\n\
-           demo-progress             exercise the loader (development aid)\n\n\
-         The Nexus key is read from $NEXUSMODS_API_KEY, a .env file, or\n\
-         ~/.nexusmods/api-key. Create one at https://www.nexusmods.com/settings/api-keys\n"
+    println!(
+        concat!(
+            "eh {} <subcommand>\n\n\n",
+            "           verify [--quick] [--fix]  check every deployed (or staged) file against the curator's\n",
+            "                                      hashes; --quick checks sizes only; --fix marks mods with\n",
+            "                                      wrong files to be staged again by `eh install`\n",
+            "           unpack <archive> <dest>   extract a zip/7z archive\n",
+            "           nexus whoami              check the Nexus API key and say whose it is\n",
+            "           nexus fetch <game> <modId> <fileId> <sha256> <dest-file> download one file, verified (Premium key)\n",
+            "           collection info <link>    which collection and revision a Nexus link names\n",
+            "           collection fetch <link>   download its package into the library (free accounts too)\n",
+            "           package inspect <file.ehcoll> what a collection package holds, and what can be installed\n",
+            "           instance create <name> <game> <game-dir> [--prefix <path>] one modpack on one game install (game: fallout4, skyrimse, ...)\n",
+            "           instance list             the instances, their games and modpacks\n",
+            "           instance show [<name>]    where an instance's game keeps plugins.txt and its INIs\n",
+            "           instance set-prefix <name> <path> the Wine prefix the game runs in (Steam's is found by itself)\n",
+            "           install <instance> [<package.ehcoll | collection link>] [--allow-unapplied] download and stage every mod (Premium key for Nexus mods);\n",
+            "                                      without a package, continue the one installed last. --allow-unapplied\n",
+            "                                      accepts the sections listed by `eh install` with such a package\n",
+            "           missing                   mods you have to download yourself, numbered\n",
+            "           download <mod>            open that mod's download page (alias: open)\n",
+            "           feed <mod> <file>         take the file you downloaded for a mod\n",
+            "           feed <folder>             take every file in a folder that a mod is waiting for\n",
+            "                                      (<mod> is a name, part of one, a compare key, or a number\n",
+            "                                      from `eh missing`; add --instance <name> with several)\n",
+            "           deploy --dry-run [--conflicts] show what deploying would put where and who wins each conflict,\n",
+            "                                      plus the plugin order it would write to plugins.txt\n",
+            "           deploy --yes              hardlink the collection into the game folder (files already\n",
+            "                                      there are backed up first; files a new revision dropped are\n",
+            "                                      taken out again), then write the curator's plugin order to\n",
+            "                                      plugins.txt when the collection pins one and it is clear\n",
+            "           purge --dry-run           what purge would take out and put back, before anything is touched\n",
+            "           purge --yes               take the whole deployment out, put every backup back and put\n",
+            "                                      your own plugins.txt back\n",
+            "           loadorder --dry-run [--all] check the curator's plugin order against what will be in Data/\n",
+            "           loadorder --yes           write that order to the game's plugins.txt again -- deploy writes\n",
+            "                                      it too; this is the repair after a sort moved it (yours is kept)\n",
+            "           loadorder --restore --yes put your own plugins.txt back\n",
+            "           stage <instance> <manifest.json> <compareKey> <archive> [--source <dir>]... rebuild one mod's staging from its archive, by content\n",
+            "           demo-progress             exercise the loader (development aid)\n",
+            "\n",
+            "         The Nexus key is read from $NEXUSMODS_API_KEY, a .env file, or\n",
+            "         ~/.nexusmods/api-key. Create one at https://www.nexusmods.com/settings/api-keys\n\n",
+            "         Exit codes: 0 nothing wrong; 1 verify found something; 2 the command was\n",
+            "         used wrong; 65 the data refuses (a file's bytes, a game folder, an archive\n",
+            "         that tries to leave); 66 a file it needs is gone; 69 the network; 70 this\n",
+            "         build's own doing; 74 the library cannot be reached; 75 not finished -- a\n",
+            "         dry run that would act, or an install with mods still waiting; 78 the\n",
+            "         Nexus key or the configuration.\n",
+        ),
+        env!("CARGO_PKG_VERSION")
     );
 }
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
+        Some("-V") | Some("--version") | Some("version") => {
+            println!("eh {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         Some("verify") => {
             let rest: Vec<String> = args.collect();
             let (positionals, flags, instance, unknown) = split_args(&rest, &["--quick", "--fix"]);
@@ -281,7 +290,11 @@ fn main() -> ExitCode {
                     "eh deploy: {}",
                     match positionals.as_slice() {
                         [] => unknown_arg(&unknown),
-                        [one, ..] => stray(one, "deploy", "--dry-run, --yes, --conflicts and --instance <name>"),
+                        [one, ..] => stray(
+                            one,
+                            "deploy",
+                            "--dry-run, --yes, --conflicts and --instance <name>"
+                        ),
                     }
                 );
                 return ExitCode::from(2);
@@ -310,7 +323,11 @@ fn main() -> ExitCode {
                     "eh loadorder: {}",
                     match positionals.as_slice() {
                         [] => unknown_arg(&unknown),
-                        [one, ..] => stray(one, "loadorder", "--dry-run, --all, --yes, --restore and --instance <name>"),
+                        [one, ..] => stray(
+                            one,
+                            "loadorder",
+                            "--dry-run, --all, --yes, --restore and --instance <name>"
+                        ),
                     }
                 );
                 return ExitCode::from(2);
@@ -390,19 +407,20 @@ fn main() -> ExitCode {
             demo_progress();
             ExitCode::SUCCESS
         }
-        // Must precede the catch-all, or `--help` is an "unknown subcommand".
-        Some("--help") | Some("-h") => {
+        // Must precede the catch-all, or `help` is an "unknown subcommand".
+        Some("--help") | Some("-h") | Some("help") => {
             usage();
             ExitCode::SUCCESS
         }
         None => {
+            // Distinct from --help: nothing was asked for, so this is misuse,
+            // even though the usage itself goes to stdout where `less` reads it.
             usage();
-            // Distinct from --help: nothing was asked for, so this is misuse.
             ExitCode::from(2)
         }
         Some(other) => {
             eprintln!("eh: unknown subcommand {other:?}. Try `eh --help`.");
-            ExitCode::FAILURE
+            ExitCode::from(2)
         }
     }
 }
@@ -1203,7 +1221,7 @@ fn deploy_dry_run(instance: Option<&str>, all_conflicts: bool) -> ExitCode {
         Err(e) => println!("  plugins.txt: not written — {e}"),
     }
     println!("dry run: the game folder was read, not changed (a test link was made and removed)");
-    if p.is_deployable() && preview.unstaged.is_empty() && check.is_clear() {
+    if eh_engine::deployable(&preview, &check) {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(75)
@@ -2002,6 +2020,17 @@ fn install(instance: &str, what: Option<&str>, allow_unapplied: bool) -> ExitCod
     match eh_engine::install_package(client.as_ref(), &lib, &mut inst, &package, &task) {
         Ok(r) => {
             task.done();
+            if let Some(past) = &r.resumed_from {
+                let ending = match past.phase.as_str() {
+                    "installing" => "died mid-run",
+                    other => other,
+                };
+                println!(
+                    "the run before this one {ending} — it got to {} staged of {} mods ({} failed, {} waiting for you); \
+                     these receipts are still what counts, not that run",
+                    past.staged, past.total, past.failed, past.needs_user
+                );
+            }
             println!(
                 "{} staged now, {} already staged, {} failed, {} need the archive from you",
                 r.staged.len(),
