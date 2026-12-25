@@ -630,6 +630,24 @@ describe("conflicts + mods.rule", () => {
     expect(v.state.persistent.mods.fallout4.a.rules).toEqual([]);
   });
 
+  it("removes a stale rule whose mod left the pool, named by its id, idHint or archiveId (Meridia, 2026-12-25)", async () => {
+    const stale = { type: "before", reference: { id: "Gone Textures-84708-1-0", archiveId: "ryp58oHDkl" } };
+    const keep = { type: "after", reference: { id: "b" } };
+    v.state.persistent.mods.fallout4.a.rules = [stale, keep];
+    const r = (await run("mods.rule", { source: "a", reference: "Gone Textures-84708-1-0", remove: true })) as any;
+    expect(r).toMatchObject({ stale: true, removed: 1, deployNeeded: false });
+    expect(v.state.persistent.mods.fallout4.a.rules).toEqual([keep]);
+    v.state.persistent.mods.fallout4.a.rules = [stale, keep];
+    expect(((await run("mods.rule", { source: "a", reference: "ryp58oHDkl", remove: true })) as any).removed).toBe(1);
+    await expect(run("mods.rule", { source: "a", reference: "nothing-named-this", remove: true })).rejects.toMatchObject({ code: "unknown-mods" });
+  });
+
+  it("never removes a live mod's rule through a loose name", async () => {
+    v.state.persistent.mods.fallout4.a.rules = [{ type: "after", reference: { id: "b", archiveId: "arch-b" } }];
+    await expect(run("mods.rule", { source: "a", reference: "arch-b", remove: true })).rejects.toMatchObject({ code: "bad-request" });
+    expect(v.state.persistent.mods.fallout4.a.rules).toHaveLength(1);
+  });
+
   it("refuses unknown mods, self-rules and unknown types before touching anything", async () => {
     await expect(run("mods.rule", { source: "a", type: "after", reference: "zz" })).rejects.toMatchObject({ code: "unknown-mods" });
     await expect(run("mods.rule", { source: "a", type: "after", reference: "a" })).rejects.toMatchObject({ code: "bad-request" });

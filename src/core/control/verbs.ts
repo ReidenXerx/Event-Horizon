@@ -1438,6 +1438,63 @@ function refersTo(mod: ModRecord, reference: Record<string, unknown> | undefined
   return reference["id"] === mod.id;
 }
 
+/** Does a rule's reference carry this exact id, idHint or archiveId? */
+const namesReference = (reference: Record<string, unknown> | undefined, name: string): boolean =>
+  reference !== undefined && (reference["id"] === name || reference["idHint"] === name || reference["archiveId"] === name);
+
+/**
+ * mods.rule remove for a reference no mod in the pool answers to. Removes the
+ * source's rules naming it that resolve to NO mod; a match that still resolves
+ * to a live mod is refused with that mod's id, so nothing live is cut by a
+ * loose name. Read back before it answers.
+ */
+function removeStaleRules(
+  api: types.IExtensionApi,
+  gameId: string,
+  source: string,
+  reference: string,
+  type: string | undefined,
+): Record<string, unknown> {
+  const pool = modPool(api, gameId);
+  const matches = ((pool[source]!.rules ?? []) as ModRule[]).filter(
+    (r) => namesReference(r.reference, reference) && (type === undefined || r.type === type),
+  );
+  if (matches.length === 0) {
+    throw new ControlError(
+      "unknown-mods",
+      `Not in this game's mod pool, and no rule on ${source} names it (nothing was changed): ${reference}.`,
+    );
+  }
+  const live = matches
+    .map((r) => Object.values(pool).find((m) => refersTo(m, r.reference)))
+    .filter((m): m is ModRecord => m !== undefined);
+  if (live.length > 0) {
+    throw new ControlError(
+      "bad-request",
+      `That rule still points at a mod in the pool; remove it by that mod's id (nothing was changed): ${[...new Set(live.map((m) => m.id))].join(", ")}.`,
+    );
+  }
+  for (const r of matches) api.store?.dispatch(actions.removeModRule(gameId, source, r as never));
+  const after = ((modPool(api, gameId)[source]?.rules ?? []) as ModRule[]);
+  const left = after.filter((r) => namesReference(r.reference, reference) && (type === undefined || r.type === type));
+  if (left.length > 0) {
+    throw new ControlError("rule-unverified", `Vortex still holds ${left.length} rule(s) on ${source} naming ${reference}.`, 500, {
+      rulesLeft: left,
+    });
+  }
+  return {
+    gameId,
+    source,
+    reference,
+    stale: true,
+    removed: matches.length,
+    removedRules: matches.map((r) => ({ type: r.type, reference: r.reference })),
+    sourceRules: after.map((r) => ({ type: r.type, reference: r.reference })),
+    // The rule pointed at nothing, so no deployed file changes owner.
+    deployNeeded: false,
+  };
+}
+
 /**
  * Is the conflict between these two mods settled by a rule on either side?
  * Vortex's own test (mod-dependency-manager, `re`): a before/after/conflicts
@@ -3416,9 +3473,18 @@ export const VERBS: Record<string, Verb> = {
       const source = need(body, "source");
       const reference = need(body, "reference");
       if (source === reference) throw new ControlError("bad-request", "A mod cannot have a rule on itself.");
-      enforce(guardKnownMods({ requested: [source, reference], pool: new Set(Object.keys(modPool(api, gameId))) }));
       const remove = body["remove"] === true;
       const type = str(body["type"]);
+      // A rule left behind by a mod that is gone (a stale import, a replaced
+      // file) names a reference nothing in the pool answers to, and those are
+      // exactly the rules that need removing (Meridia carried 7, shipped as
+      // "skipped rules (7)", Skyrim-collection 2026-12-25). Removal may name it
+      // by the rule's own id, idHint or archiveId; only rules that resolve to
+      // no mod at all are touched, so a live mod's rule still needs its id.
+      if (remove && Object.keys(modPool(api, gameId)).includes(source) && modPool(api, gameId)[reference] === undefined) {
+        return removeStaleRules(api, gameId, source, reference, type);
+      }
+      enforce(guardKnownMods({ requested: [source, reference], pool: new Set(Object.keys(modPool(api, gameId))) }));
       if (!remove && (type === undefined || !RULE_TYPES.includes(type))) {
         throw new ControlError("bad-request", `"type" must be one of ${RULE_TYPES.join(", ")}.`);
       }
