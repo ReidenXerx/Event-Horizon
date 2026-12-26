@@ -91,6 +91,61 @@ describe("the deploy-mods event contract", () => {
     await expect(deployAndWait(api, "prof-1")).resolves.toBeUndefined();
   });
 
+  it("waits past did-deploy for the callback (Starfield bakes settings 45 s later, 2026-12-26)", async () => {
+    // Vortex: emitAndAwait("did-deploy") -> bake-settings -> callback. A
+    // listener fires when did-deploy is EMITTED, so answering there returned
+    // while Starfield's plugins.txt was still empty.
+    const listeners = new Map<string, ((...a: unknown[]) => void)[]>();
+    let callback: ((e: null) => void) | undefined;
+    const api = {
+      getState: () => ({
+        settings: { profiles: { activeProfileId: "p" } },
+        persistent: { mods: { starfield: {} } },
+        session: { base: { activity: { mods: ["deployment"] } } },
+      }),
+      events: {
+        on: (evt: string, fn: (...a: unknown[]) => void) => listeners.set(evt, [...(listeners.get(evt) ?? []), fn]),
+        removeListener: (evt: string, fn: (...a: unknown[]) => void) =>
+          listeners.set(evt, (listeners.get(evt) ?? []).filter((x) => x !== fn)),
+        emit: (event: string, ...args: unknown[]) => {
+          if (event === "deploy-mods") callback = args[0] as (e: null) => void;
+        },
+      },
+    } as unknown as types.IExtensionApi;
+    let done = false;
+    const run = deployAndWait(api, "p").then(() => {
+      done = true;
+    });
+    for (const fn of listeners.get("did-deploy") ?? []) fn("p");
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(done).toBe(false);
+    callback!(null);
+    await run;
+    expect(done).toBe(true);
+  });
+
+  it("falls back to the deployment activity ending when the callback never comes", async () => {
+    const listeners = new Map<string, ((...a: unknown[]) => void)[]>();
+    let deploying = true;
+    const api = {
+      getState: () => ({
+        settings: { profiles: { activeProfileId: "p" } },
+        persistent: { mods: { starfield: {} } },
+        session: { base: { activity: { mods: deploying ? ["deployment"] : [] } } },
+      }),
+      events: {
+        on: (evt: string, fn: (...a: unknown[]) => void) => listeners.set(evt, [...(listeners.get(evt) ?? []), fn]),
+        removeListener: (evt: string, fn: (...a: unknown[]) => void) =>
+          listeners.set(evt, (listeners.get(evt) ?? []).filter((x) => x !== fn)),
+        emit: (): void => undefined,
+      },
+    } as unknown as types.IExtensionApi;
+    const run = deployAndWait(api, "p");
+    for (const fn of listeners.get("did-deploy") ?? []) fn("p");
+    deploying = false;
+    await expect(run).resolves.toBeUndefined();
+  });
+
   it("refuses to deploy a profile this run did not fill", async () => {
     // Deploying whatever Vortex happens to have active re-links a profile the
     // run has nothing to do with, and reports success for a collection whose

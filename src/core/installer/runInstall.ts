@@ -134,6 +134,7 @@ import type {
 } from "../../types/installPlan";
 import type { SupportedGameId } from "../../types/ehcoll";
 import { countMods, deployBudgetMs } from "./timeBudgets";
+import { deploymentInProgress } from "./profileCleanup";
 import { describeMissingFromPackage, unprovidedPlugins } from "../manifest/unprovidedPlugins";
 import { nativePluginSummaryFor } from "./nativePluginReceipt";
 import { carryRetiredMods, installTimeMs } from "./retiredMods";
@@ -7459,9 +7460,9 @@ function collectInvalidOrphanChoices(
 // ===========================================================================
 
 /**
- * Trigger Vortex's deployment pipeline and wait for it to finish.
- * Vortex emits `did-deploy` when activation completes (either after a
- * `deploy-mods` call or after a profile switch's auto-deploy).
+ * Trigger Vortex's deployment pipeline and wait for it to finish: the
+ * deploy-mods callback, which Vortex calls after post-deploy events and game
+ * settings. `did-deploy` only arms a fallback (see below).
  */
 export async function deployAndWait(
   api: types.IExtensionApi,
@@ -7522,25 +7523,48 @@ export async function deployAndWait(
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
+    let poll: ReturnType<typeof setInterval> | undefined;
 
-    const timeout = setTimeout(() => {
+    const finish = (err?: Error): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
+      if (poll !== undefined) clearInterval(poll);
       api.events.removeListener("did-deploy", onDidDeploy);
-      reject(
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const timeout = setTimeout(() => {
+      finish(
         new Error(
           `Deployment did not complete within ${Math.round(budgetMs / 1000)}s.`,
         ),
       );
     }, budgetMs);
 
+    /**
+     * ─── `did-deploy` IS THE START OF THE END, NOT THE END ──────────────────
+     * Vortex runs `await api.emitAndAwait("did-deploy", …)`, then "Preparing
+     * game settings" (`bake-settings`: INIs, and on Starfield its plugins.txt),
+     * then clears "deployment needed", and only then calls the deploy-mods
+     * callback (verified in app.asar, 2026-12-26). A plain listener fires as
+     * the event is EMITTED, before any handler has run. On FO4 and Skyrim the
+     * gap is under a second. On Starfield (extension 1.10.12) it measured 45 s
+     * (vortex.log 05:43:13.857 -> 05:43:58.257), so the deploy verb answered
+     * ok while plugins.txt was still empty, and once answered deploy-unverified
+     * a minute before Vortex finished (Starfield bud, Novafield).
+     *
+     * So the callback decides. `did-deploy` now only arms a fallback for a
+     * callback that never comes: it resolves once Vortex drops its
+     * "deployment" activity, which it does in a `finally` after everything above.
+     */
     const onDidDeploy = (deployedProfileId: string): void => {
-      if (settled) return;
+      if (settled || poll !== undefined) return;
       if (deployedProfileId !== profileId) return;
-      settled = true;
-      clearTimeout(timeout);
-      api.events.removeListener("did-deploy", onDidDeploy);
-      resolve();
+      poll = setInterval(() => {
+        if (!deploymentInProgress(api.getState())) finish();
+      }, 500);
     };
 
     api.events.on("did-deploy", onDidDeploy);
@@ -7573,21 +7597,9 @@ export async function deployAndWait(
     api.events.emit(
       "deploy-mods",
       (err: Error | null | undefined) => {
-        if (settled) return;
-        if (err) {
-          settled = true;
-          clearTimeout(timeout);
-          api.events.removeListener("did-deploy", onDidDeploy);
-          reject(err);
-          return;
-        }
-        // Vortex calls this with `null` when the deployment completed, which
-        // is a second, independent completion signal. `did-deploy` stays the
-        // primary one; this stops a missed event costing the full budget.
-        settled = true;
-        clearTimeout(timeout);
-        api.events.removeListener("did-deploy", onDidDeploy);
-        resolve();
+        // Vortex calls this with `null` once the WHOLE deployment is done,
+        // post-deploy events and game settings included: the primary signal.
+        finish(err ?? undefined);
       },
       profileId,
     );
