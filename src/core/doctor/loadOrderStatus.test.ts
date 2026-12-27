@@ -12,6 +12,7 @@ import {
   nativeNamesFromState,
   orderOwner,
   previewRepin,
+  replayMoves,
   type OrderReceipt,
 } from "./loadOrderStatus";
 
@@ -86,13 +87,45 @@ describe("previewRepin", () => {
     const current = on("Mine.esp", "C.esp", "A.esp", "B.esp");
     const preview = previewRepin(baseline, current);
     // Mine keeps its slot; the collection's three slots refill as A, B, C.
+    // Only C changes places: A and B keep their order with everything else
+    // and just shift up one index.
     expect(preview.total).toBe(4);
-    expect(preview.moves).toEqual([
-      { name: "A.esp", from: 2, to: 1 },
-      { name: "B.esp", from: 3, to: 2 },
-      { name: "C.esp", from: 1, to: 3 },
-    ]);
+    expect(preview.moves).toEqual([{ name: "C.esp", from: 1, to: 3 }]);
     expect(previewRepin(baseline, on("A.esp", "B.esp", "C.esp")).moves).toEqual([]);
+  });
+
+  it("counts one plugin moved far as ONE move, not every plugin it passes (dalbert_88, 2026-12-27)", () => {
+    const middle = Array.from({ length: 50 }, (_, i) => `P${i}.esp`);
+    const baseline = on(...middle, "Late.esp");
+    const current = on("Late.esp", ...middle);
+    const preview = previewRepin(baseline, current);
+    expect(preview.total).toBe(51);
+    expect(preview.moves).toEqual([{ name: "Late.esp", from: 0, to: 50 }]);
+  });
+});
+
+/**
+ * The game loads every master before every regular plugin, and Vortex moves
+ * them there at startup. A curator order with an .esl after an .esp is not the
+ * order anyone loads (Ivy: LightPockets.esl after RobCoDynamicItemSorter.esp).
+ */
+describe("masters load first", () => {
+  const baseline = on("A.esp", "LightPockets.esl", "B.esp", "HotkeyHub.esl");
+
+  it("is not drift when Vortex has moved the .esl files above the .esp files", () => {
+    const status = assessLoadOrder({ baseline, current: on("LightPockets.esl", "HotkeyHub.esl", "A.esp", "B.esp") });
+    expect(status).toEqual({ kind: "matches", owned: 4, extra: 0 });
+  });
+
+  it("still sees a real reorder among the masters, or among the regular plugins", () => {
+    expect(assessLoadOrder({ baseline, current: on("HotkeyHub.esl", "LightPockets.esl", "A.esp", "B.esp") }).kind).toBe("drifted");
+    expect(assessLoadOrder({ baseline, current: on("LightPockets.esl", "HotkeyHub.esl", "B.esp", "A.esp") }).kind).toBe("drifted");
+  });
+
+  it("re-applies an order the game can load, and the preview moves nothing", () => {
+    const current = on("LightPockets.esl", "Mine.esp", "HotkeyHub.esl", "A.esp", "B.esp");
+    expect(buildRepinOrder(baseline, current).map((p) => p.name)).toEqual(current.map((p) => p.name));
+    expect(previewRepin(baseline, current).moves).toEqual([]);
   });
 });
 
@@ -252,16 +285,11 @@ describe("the preview and the re-apply build one order", () => {
   it("previews exactly the order the re-apply writes", () => {
     const preview = previewRepin(baseline, current);
     const written = buildRepinOrder(baseline, current).map((p) => p.name);
-    const replayed = [...current.map((p) => p.name)];
-    for (const m of preview.moves) replayed[m.to] = m.name;
-    expect(replayed).toEqual(written);
+    expect(replayMoves(current.map((p) => p.name), preview.moves)).toEqual(written);
     expect(preview).toEqual({
       total: 3,
-      moves: [
-        { name: "A.esp", from: 2, to: 0 },
-        { name: "D.esp", from: 0, to: 1 },
-        { name: "B.esp", from: 1, to: 2 },
-      ],
+      // D and B keep their order with each other; only A changes places.
+      moves: [{ name: "A.esp", from: 2, to: 0 }],
     });
   });
 

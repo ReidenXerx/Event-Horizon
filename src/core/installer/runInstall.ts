@@ -209,6 +209,7 @@ import { judgeRecordedLightFlags } from "../manifest/pluginCapability";
 import { detectCaseSensitivity } from "../paths";
 import { describeSkippedFinishing } from "./finishingNotice";
 import {
+  mastersFirstBy,
   orderDiffers,
   repinCuratorOrder,
 } from "./repinPluginOrder";
@@ -4565,9 +4566,12 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
      * (a patch for a Creation they do not own) is off here, correctly. Without
      * this the summary and Doctor would report it, forever, as a plugin the
      * curator has that is not present.
+     *
+     * Masters first (mastersFirst): the order the game loads and the re-pin
+     * writes, so the checks after the re-pin compare like with like.
      */
     const curatorOrderHere = (): typeof plan.manifest.plugins.order =>
-      withGatedPluginsOff(
+      mastersFirstBy(withGatedPluginsOff(
         plan.manifest.plugins.order,
         new Set([
           ...pluginsGatedOff(
@@ -4576,7 +4580,7 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
           ),
           ...optionalAbsentPlugins,
         ]),
-      );
+      ), (p) => p.name);
 
     // Record the curator's plugin order in the receipt.
     //

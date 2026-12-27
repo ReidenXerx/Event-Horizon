@@ -117,8 +117,9 @@ describe("Re-apply honours the player's rule by moving the collection's plugin (
   it("a rule the curator's order already keeps freezes nothing (tersival, Ivy 1.0.72, 2026-12-15)", () => {
     // SensibleXC77Tweaks after KingGath: KingGath (his own) already loads above it,
     // and LOOT has left B and C swapped further down.
-    const curatorList = ["A.esp", "Tweaks.esl", "B.esp", "C.esp", "D.esp"];
-    const current = ["KingGath.esm", "A.esp", "Tweaks.esl", "C.esp", "B.esp", "D.esp"];
+    // A is a master: an .esl after a regular .esp is not an order the game loads.
+    const curatorList = ["A.esm", "Tweaks.esl", "B.esp", "C.esp", "D.esp"];
+    const current = ["KingGath.esm", "A.esm", "Tweaks.esl", "C.esp", "B.esp", "D.esp"];
     const ruled = { "tweaks.esl": ["KingGath.esm"] };
     expect([...ruleMovedPlugins(curatorList, current, ruled)]).toEqual([]);
     expect(repinCuratorOrder(curatorList, current, ruled)).toEqual(["KingGath.esm", ...curatorList]);

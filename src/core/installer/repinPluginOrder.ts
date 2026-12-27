@@ -69,6 +69,38 @@ function distinct(names: readonly string[]): string[] {
   return out;
 }
 
+/** A master by its extension: .esm always, .esl on every game that has light plugins. */
+export const isMasterByExtension = (name: string): boolean => /\.es[ml]$/i.test(name.trim());
+
+/**
+ * ─── THE ORDER THE GAME CAN ACTUALLY LOAD ──────────────────────────────────
+ * The engine loads every master before every regular plugin, whatever
+ * plugins.txt says, and Vortex applies the same rule to its load order when
+ * it reads the list at startup. A curator's recorded order can still put a
+ * master after a regular plugin: Ivy recorded "LightPockets.esl" after
+ * "RobCoDynamicItemSorter.esp", an ESL-flagged .esp with no master flag.
+ * Pinned as recorded, that order lasted until the player's next Vortex start,
+ * which moved the .esl up again, and Doctor then reported the same two plugins
+ * as DRIFTED after every relaunch (dalbert_88, 2026-12-27). Nothing had
+ * moved in game.
+ *
+ * So the curator's order is read the way the game loads it: masters first,
+ * each group keeping the curator's sequence. Stable and idempotent.
+ *
+ * Masters are judged by extension (.esm/.esl), which Vortex's own plugin
+ * flags also count (`pluginFlags`: `.esm`, or `.esl` on a light-plugin game).
+ * A header-flagged master named .esp is not seen here; Vortex keeps that
+ * flag in its plugins page's own component state, not in the store.
+ */
+export function mastersFirst(names: readonly string[]): string[] {
+  return mastersFirstBy(names, (n) => n);
+}
+
+/** `mastersFirst` over entries that carry a plugin name. */
+export function mastersFirstBy<T>(items: readonly T[], nameOf: (item: T) => string): T[] {
+  return [...items.filter((x) => isMasterByExtension(nameOf(x))), ...items.filter((x) => !isMasterByExtension(nameOf(x)))];
+}
+
 /**
  * What each plugin must load after, keyed by lowercased name: the masters of
  * the plugins the collection does NOT own, plus the player's own LOOT rules
@@ -103,11 +135,12 @@ export type UserPluginMasters = Readonly<Record<string, readonly string[]>>;
  * order and the card said "matches").
  */
 export function ruleMovedPlugins(
-  baseline: readonly string[],
+  recorded: readonly string[],
   current: readonly string[],
   playerRules: UserPluginMasters,
 ): Set<string> {
   const moved = new Set<string>();
+  const baseline = mastersFirst(recorded);
   const owned = new Set(baseline.map(key));
   const curatorAt = new Map(baseline.map((n, i) => [key(n), i] as const));
   const at = new Map(current.map((n, i) => [key(n), i] as const));
@@ -148,7 +181,8 @@ export function repinCuratorOrder(
    */
   const ruleMoved =
     userMasters === undefined ? new Set<string>() : ruleMovedPlugins(distinct(curatorOrder), actual, userMasters);
-  const curator = distinct(curatorOrder).filter((n) => !ruleMoved.has(key(n)));
+  // The order the game can load; see mastersFirst.
+  const curator = mastersFirst(distinct(curatorOrder)).filter((n) => !ruleMoved.has(key(n)));
   const owned = new Set(curator.map(key));
 
   /**

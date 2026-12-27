@@ -43,7 +43,7 @@
 
 import { readPluginList } from "../curator/pluginPool";
 import { comparePluginOrder, type PluginOrderDrift, type PluginOrderEntry } from "../installer/checkPluginOrder";
-import { repinCuratorOrder, ruleMovedPlugins, type UserPluginMasters } from "../installer/repinPluginOrder";
+import { mastersFirst, repinCuratorOrder, ruleMovedPlugins, type UserPluginMasters } from "../installer/repinPluginOrder";
 import { readPlayerRules } from "../installer/userPluginMasters";
 
 const key = (name: string): string => name.trim().toLowerCase();
@@ -227,7 +227,13 @@ export function assessLoadOrder(args: {
     current.map((p) => p.name),
     args.playerRules ?? {},
   );
-  const curator = baseline.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
+  // The curator's order as the game loads it — masters first (mastersFirst):
+  // an .esl recorded after a regular .esp is moved up by Vortex at every
+  // start, and that is not drift.
+  const loadable = new Map(baseline.map((p) => [key(p.name), p] as const));
+  const curator = mastersFirst(baseline.map((p) => p.name))
+    .map((n) => loadable.get(key(n))!)
+    .filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
   const user = current.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
   const drift = comparePluginOrder(curator, user);
   const owned = drift.compared;
@@ -421,6 +427,13 @@ export function buildRepinOrder(
  * What re-applying would do to the CURRENT order, before it does it: which
  * plugins move, and where. `buildRepinOrder`, so the preview cannot disagree
  * with the act — provided it is handed the same `current` (Vortex's state).
+ *
+ * "Move" means a plugin changes places relative to the others, not that its
+ * index number changes. Counting index changes made two plugins moved ~1,000
+ * places read as "would move 1,050 of 1,193": every plugin between their old
+ * and new slots shifts by one without leaving its neighbours (dalbert_88,
+ * 2026-12-27). The plugins that keep their relative order are the longest
+ * run whose old positions still rise in the new order; everything else moves.
  */
 export function previewRepin(
   baseline: readonly PluginOrderEntry[],
@@ -430,10 +443,41 @@ export function previewRepin(
   const currentNames = current.map((p) => p.name);
   const merged = buildRepinOrder(baseline, current, userMasters).map((p) => p.name);
   const before = new Map(currentNames.map((n, i) => [key(n), i]));
-  const moves: Array<{ name: string; from: number; to: number }> = [];
-  merged.forEach((name, to) => {
-    const from = before.get(key(name));
-    if (from !== undefined && from !== to) moves.push({ name, from, to });
-  });
+  const placed = merged
+    .map((name, to) => ({ name, from: before.get(key(name)), to }))
+    .filter((m): m is { name: string; from: number; to: number } => m.from !== undefined);
+  const stays = longestRisingRun(placed.map((m) => m.from));
+  const moves = placed.filter((_, i) => !stays.has(i));
   return { moves, total: merged.length };
+}
+
+/**
+ * The order a preview describes: `current` with each moved plugin taken out
+ * and put back at its new index. Equals `buildRepinOrder` by construction.
+ */
+export function replayMoves(current: readonly string[], moves: ReadonlyArray<{ name: string; to: number }>): string[] {
+  const moving = new Set(moves.map((m) => key(m.name)));
+  const out = current.filter((n) => !moving.has(key(n)));
+  for (const m of [...moves].sort((a, b) => a.to - b.to)) out.splice(m.to, 0, m.name);
+  return out;
+}
+
+/** Indexes of one longest strictly increasing subsequence of `xs` (O(n log n)). */
+function longestRisingRun(xs: readonly number[]): Set<number> {
+  const tails: number[] = []; // index into xs of the smallest tail for each length
+  const prev: number[] = new Array<number>(xs.length).fill(-1);
+  for (let i = 0; i < xs.length; i += 1) {
+    let lo = 0;
+    let hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xs[tails[mid]!]! < xs[i]!) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) prev[i] = tails[lo - 1]!;
+    tails[lo] = i;
+  }
+  const out = new Set<number>();
+  for (let i = tails.length > 0 ? tails[tails.length - 1]! : -1; i >= 0; i = prev[i]!) out.add(i);
+  return out;
 }

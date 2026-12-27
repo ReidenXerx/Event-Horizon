@@ -37,7 +37,7 @@ vi.mock("../installer/checkPluginOrder", async (importOriginal) => ({
 }));
 vi.mock("../comparePlugins", () => ({ discoveredStore: () => undefined }));
 
-import { buildRepinOrder, currentOrderFromState, previewRepin } from "./loadOrderStatus";
+import { buildRepinOrder, currentOrderFromState, previewRepin, replayMoves } from "./loadOrderStatus";
 import { runHeal } from "./runHeal";
 
 const baseline = [
@@ -141,8 +141,7 @@ describe("repin-plugin-order writes the order the card previewed", () => {
     // …and it is the order the card's preview describes.
     const current = currentOrderFromState(state)!;
     expect(written).toEqual(buildRepinOrder(baseline, current));
-    const replayed = current.map((p) => p.name);
-    for (const m of previewRepin(baseline, current).moves) replayed[m.to] = m.name;
+    const replayed = replayMoves(current.map((p) => p.name), previewRepin(baseline, current).moves);
     expect(written.map((p) => p.name)).toEqual(replayed);
   });
 });

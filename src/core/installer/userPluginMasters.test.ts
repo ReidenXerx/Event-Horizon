@@ -9,7 +9,7 @@ import * as path from "path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { buildRepinOrder, previewRepin } from "../doctor/loadOrderStatus";
+import { buildRepinOrder, previewRepin, replayMoves } from "../doctor/loadOrderStatus";
 import { readUserPluginMasters } from "./userPluginMasters";
 
 const subrecord = (type: string, data: Buffer): Buffer => {
@@ -85,9 +85,7 @@ describe("the Doctor's re-apply with a user's patch", () => {
     const order = buildRepinOrder(baseline, current, masters).map((p) => p.name);
     expect(order).toEqual(["A.esp", "B.esp", "Heather.esp", "Heather Shared Body.esp"]);
     const preview = previewRepin(baseline, current, masters);
-    const previewed = [...current.map((p) => p.name)];
-    for (const m of preview.moves) previewed[m.to] = m.name;
-    expect(previewed).toEqual(order);
+    expect(replayMoves(current.map((p) => p.name), preview.moves)).toEqual(order);
   });
 
   it("without the masters, re-apply puts the patch above its master (the bug)", () => {
