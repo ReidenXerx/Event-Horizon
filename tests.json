@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "label": "tests",
-  "message": "1 failing of 4,920",
-  "color": "red",
-  "isError": true,
-  "_total": 4920,
-  "_passed": 4919,
-  "_failed": 1,
+  "message": "4,924 passing",
+  "color": "brightgreen",
+  "isError": false,
+  "_total": 4924,
+  "_passed": 4924,
+  "_failed": 0,
   "_skipped": 0
 }
