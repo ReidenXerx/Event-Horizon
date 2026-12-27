@@ -128,6 +128,14 @@ export type Verb = {
   describe?: (body: VerbBody, result: Record<string, unknown>) => string;
   /** Changes the setup an agent can get wrong: a restore point is taken before it runs. */
   restorePoint?: boolean;
+  /**
+   * Honours `dryRun: true`: changes nothing and says what it would do. A
+   * mutating verb without this refuses `dryRun` (runVerb) instead of quietly
+   * doing the real thing — `install` before 0.2.103 and `cleanup.run` before
+   * 0.2.158 both did (Fallout-collection, 2026-12-27: a dry-run cleanup deleted
+   * 454 archives, 17.6 GB).
+   */
+  dryRun?: boolean;
 };
 
 // ─── small readers ─────────────────────────────────────────────────────────
@@ -723,6 +731,16 @@ function takeRestorePoint(api: types.IExtensionApi, verb: string): string | unde
   }
 }
 
+/** A dry run asked of a verb that has none is refused before anything runs. See Verb.dryRun. */
+export function refuseUnsupportedDryRun(name: string, verb: Pick<Verb, "mutates" | "dryRun">, body: VerbBody): void {
+  const asked = body["dryRun"];
+  if (asked === undefined || asked === false || !verb.mutates || verb.dryRun === true) return;
+  throw new ControlError(
+    "bad-request",
+    `${name} has no dry run, so nothing was changed. Send it without "dryRun" to really run it.`,
+  );
+}
+
 /**
  * Runs a verb and attaches what Vortex said while it ran: new notifications
  * (an "error" one means something failed that no callback reported), every
@@ -732,6 +750,7 @@ function takeRestorePoint(api: types.IExtensionApi, verb: string): string | unde
 export async function runVerb(api: types.IExtensionApi, name: string, body: VerbBody): Promise<Record<string, unknown>> {
   const verb = VERBS[name];
   if (verb === undefined) throw new ControlError("no-such-verb", `Unknown verb ${name}.`, 404);
+  refuseUnsupportedDryRun(name, verb, body);
   const ifExisting = body["ifExisting"] === undefined ? undefined : String(body["ifExisting"]);
   if (ifExisting !== undefined && ifExisting !== "ask" && IF_EXISTING_ACTION[ifExisting] === undefined) {
     throw new ControlError("bad-request", `"ifExisting" must be "alongside", "replace" or "ask".`);
@@ -2535,6 +2554,7 @@ export const VERBS: Record<string, Verb> = {
    */
   "loadOrder.reapply": {
     mutates: true,
+    dryRun: true,
     restorePoint: true,
     run: async (api, body) => {
       const { assessActiveOrder, reapplyCuratorOrder } = await import("../doctor/loadOrderWatcher");
@@ -3307,11 +3327,15 @@ export const VERBS: Record<string, Verb> = {
    * refuses the whole request. After the removals each archive is checked
    * again on the real state, so one whose removal failed is kept.
    *
-   *   { removeMods?: [modId], deleteArchives?: [downloadId], assumeGameClosed? }
+   *   { removeMods?: [modId], deleteArchives?: [downloadId], assumeGameClosed?, dryRun? }
+   *
+   * `dryRun: true` runs the same checks and returns what would be removed and
+   * deleted; nothing is asked, removed or deleted.
    */
   "cleanup.run": {
     mutates: true,
     restorePoint: true,
+    dryRun: true,
     run: async (api, body) => {
       const gameId = activeGame(api);
       const list = (key: string): string[] => {
@@ -3337,9 +3361,19 @@ export const VERBS: Record<string, Verb> = {
           problems: request.problems,
         });
       }
+      const bytes = request.deletions.reduce((n, d) => n + d.entry.bytes, 0);
+      if (body["dryRun"] === true) {
+        ehLog("info", "cleanup.agent.dry-run", { gameId, removeMods: removeIds.length, deleteArchives: archiveIds.length, bytesPlanned: bytes });
+        return {
+          dryRun: true,
+          gameId,
+          wouldRemove: request.removals.map((m) => ({ id: m.id, name: m.name })),
+          wouldDelete: request.deletions.map((d) => ({ downloadId: d.entry.id, fileName: d.entry.fileName, bytes: d.entry.bytes, bucket: d.bucket })),
+          bytesPlanned: bytes,
+        };
+      }
       if (removeIds.length > 0) await guardClosed(api, gameId, body);
       const owner = await ownership(gameId, removeIds);
-      const bytes = request.deletions.reduce((n, d) => n + d.entry.bytes, 0);
       await askOwner(api, {
         action:
           `clean up: remove ${removeIds.length} mod${removeIds.length === 1 ? "" : "s"} and delete ` +
@@ -4040,6 +4074,7 @@ export const VERBS: Record<string, Verb> = {
    */
   install: {
     mutates: true,
+    dryRun: true,
     restorePoint: true,
     run: async (api, body) => {
       const gameId = activeGame(api);

@@ -472,6 +472,7 @@ export const TOOLS: ToolSpec[] = [
       removeMods: strings("Mod ids to remove (oldInstalls from cleanup_plan, or any you chose)."),
       deleteArchives: strings("Download ids to delete."),
       assumeGameClosed: assume,
+      dryRun: bool("Run the same checks and return what would be removed and deleted; nothing is changed."),
     },
   },
   {

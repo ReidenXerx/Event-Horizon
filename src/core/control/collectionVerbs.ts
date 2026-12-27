@@ -222,6 +222,7 @@ export const COLLECTION_VERBS = {
    */
   "collection.build": {
     mutates: true,
+    dryRun: true,
     run: async (api: types.IExtensionApi, body: Body): Promise<Record<string, unknown>> => {
       const name = str(body["name"]);
       const version = str(body["version"]);

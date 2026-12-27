@@ -1382,6 +1382,46 @@ describe("cleanup.plan / cleanup.run (Fallout-collection, 2026-10-16)", () => {
     expect(remove).not.toHaveBeenCalled();
     expect(gone).toEqual([]);
   });
+
+  it("dryRun says what it would remove and delete, and changes nothing (Fallout-collection, 2026-12-27)", async () => {
+    const gone = setup();
+    const remove = removing(true);
+    const r = (await runVerb(v.api as never, "cleanup.run", { removeMods: ["c"], deleteArchives: ["d3", "d4"], dryRun: true })) as any;
+    expect(r).toMatchObject({
+      dryRun: true,
+      wouldRemove: [{ id: "c" }],
+      wouldDelete: [{ downloadId: "d3", bytes: 300 }, { downloadId: "d4", bytes: 400 }],
+      bytesPlanned: 700,
+    });
+    expect(r.restorePoint).toBeUndefined();
+    expect(consent.asked).toHaveLength(0);
+    expect(remove).not.toHaveBeenCalled();
+    expect(gone).toEqual([]);
+  });
+
+  it("dryRun still refuses what the real run would refuse", async () => {
+    setup();
+    await expect(
+      runVerb(v.api as never, "cleanup.run", { deleteArchives: ["d1"], dryRun: true }),
+    ).rejects.toMatchObject({ code: "cleanup-refused" });
+  });
+});
+
+describe("a dry run is honoured or refused, never ignored", () => {
+  it("a mutating verb with no dry run refuses dryRun before doing anything", async () => {
+    const emitted: string[] = [];
+    v.api.events.emit = (ev: string) => void emitted.push(ev);
+    await expect(runVerb(v.api as never, "deploy", { dryRun: true })).rejects.toMatchObject({ code: "bad-request" });
+    expect(emitted).toEqual([]);
+  });
+
+  it("only the verbs that implement it declare it", () => {
+    const declared = Object.entries(VERBS)
+      .filter(([, verb]) => verb.dryRun === true)
+      .map(([name]) => name)
+      .sort();
+    expect(declared).toEqual(["cleanup.run", "collection.build", "collection.install", "install", "loadOrder.reapply"]);
+  });
 });
 
 describe("Vortex's External Changes dialog (skyrim-collection, 2026-09-27)", () => {

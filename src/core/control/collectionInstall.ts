@@ -243,6 +243,7 @@ export const COLLECTION_INSTALL_VERBS = {
    */
   "collection.install": {
     mutates: true,
+    dryRun: true,
     run: async (api: types.IExtensionApi, body: Body): Promise<Record<string, unknown>> => {
       const zipPath = str(body["path"]);
       if (zipPath === undefined) throw new ControlError("bad-request", `Send "path": the collection package (.zip / .ehcoll).`);
