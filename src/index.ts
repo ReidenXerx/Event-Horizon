@@ -207,6 +207,11 @@ function init(context: types.IExtensionContext): boolean {
     // typings cannot answer. Logged for the same reason: so a check that
     // never works is visible as that, rather than as silence.
     probeNexusAccount(context.api);
+    // A collection download record whose file is gone makes Vortex delete every fresh download
+    // of that revision and install the dead record instead (derryth_love, 0.2.161).
+    void import("./core/installer/deadCollectionDownloads").then(({ watchDeadCollectionDownloads }) =>
+      watchDeadCollectionDownloads(context.api),
+    );
     // Collections installed from a Nexus collection page are checked for a
     // newer revision once Vortex has settled, and again on a game switch.
     void import("./ui/runtime/collectionUpdates").then(({ watchCollectionUpdates }) =>
