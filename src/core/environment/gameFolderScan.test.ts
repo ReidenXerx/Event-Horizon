@@ -106,6 +106,21 @@ describe("classifyGameFolder", () => {
     expect(report.vanillaSizeMismatch).toEqual([{ path: "steam_api64.dll", expected: 50, actual: 51 }]);
   });
 
+  it("does not report a Creation the game's own catalog updated as a size mismatch (derryth_love, 0.2.162)", () => {
+    const withCreation: VanillaList = {
+      ...vanilla,
+      files: [...(vanilla.kind === "known" ? vanilla.files : []), { path: "Data/ccotmfo4001-remnants.esl", size: 690000, required: true }],
+    } as VanillaList;
+    const entries = [e("Data/ccOTMFO4001-Remnants.esl", 695311), e("steam_api64.dll", 51)];
+    const caught = run(entries, { vanilla: withCreation, creations: { names: new Set(), stems: new Set() } });
+    expect(caught.vanillaSizeMismatch.map((m) => m.path)).toEqual(["Data/ccOTMFO4001-Remnants.esl", "steam_api64.dll"]);
+    const updated = run(entries, {
+      vanilla: withCreation,
+      creations: { names: new Set(["ccotmfo4001-remnants.esl"]), stems: new Set(), updatedInGame: new Set(["ccotmfo4001-remnants.esl"]) },
+    });
+    expect(updated.vanillaSizeMismatch.map((m) => m.path)).toEqual(["steam_api64.dll"]);
+  });
+
   it("reports missing REQUIRED store files only", () => {
     const report = run([e("Fallout4.exe", 100)]);
     // A manifest listing a file does not put it on disk: Data/Fallout4.esm is

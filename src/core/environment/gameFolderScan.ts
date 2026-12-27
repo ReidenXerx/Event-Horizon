@@ -81,6 +81,13 @@ export type CreationAllowlist = {
   names: ReadonlySet<string>;
   /** Lower-case plugin stems whose `<stem>.ba2` / `<stem> - *.ba2` archives are allowed. */
   stems: ReadonlySet<string>;
+  /**
+   * Lower-case file names `ContentCatalog.txt` lists: the game's Creations menu downloads and UPDATES these
+   * itself, so one can differ from the store's copy of the same name and still be the game's own file
+   * (derryth_love, 2026-12-27: ccotmfo4001-remnants.esl "differed" after a Steam verify AND a clean reinstall,
+   * because the game put Bethesda's newer copy back on start).
+   */
+  updatedInGame?: ReadonlySet<string>;
 };
 
 export type FileClass =
@@ -228,6 +235,8 @@ export function classifyGameFolder(input: {
       }
       // A file Vortex deployed over the game's own is a mod's by definition.
       if (deployed.has(key)) continue;
+      // The game's Creations menu keeps its own newer copy of this file; the store's record is older.
+      if (key.startsWith("data/") && creations.updatedInGame?.has(key.slice(5)) === true) continue;
       if (file.size !== undefined && found.size !== file.size) {
         vanillaSizeMismatch.push({ path: found.path, expected: file.size, actual: found.size });
       }
@@ -662,6 +671,7 @@ export async function loadCreationAllowlist(
 ): Promise<CreationAllowlist & { sources: string[]; titles: Map<string, string> }> {
   const names = new Set<string>();
   const stems = new Set<string>();
+  const updatedInGame = new Set<string>();
   const sources: string[] = [];
   /** Lower-case file name → the Creation's title, from the catalog (a build records these for players). */
   const titles = new Map<string, string>();
@@ -692,6 +702,7 @@ export async function loadCreationAllowlist(
           if (typeof f !== "string") continue;
           const lower = f.trim().toLowerCase();
           names.add(lower);
+          updatedInGame.add(lower);
           if (title !== undefined) titles.set(lower, title);
           if (!ARCHIVE.test(lower)) stems.add(lower.replace(/\.[^.]+$/, ""));
         }
@@ -700,7 +711,7 @@ export async function loadCreationAllowlist(
       // Absent or unparseable: nothing downloaded in-game that we can vouch for.
     }
   }
-  return { names, stems, sources, titles };
+  return { names, stems, updatedInGame, sources, titles };
 }
 
 /** Sibling folders whose names differ only in letter case. */
