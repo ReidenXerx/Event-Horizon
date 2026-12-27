@@ -1,7 +1,7 @@
 # Changelog
 
 Everything that changed in Event Horizon, newest first, written for the people who use it. Since the first commit
-in April 2026 that is about 400 changes across 280 builds.
+in April 2026 that is about 400 changes across 281 builds.
 
 Until 0.1.0-alpha.149 builds were numbered `0.1.0-alpha.N`. From **0.1.151** the build number is the patch number:
 Vortex ignores everything after the dash when it decides whether an extension has an update, so an alpha number
@@ -9,6 +9,11 @@ could never reach you as one.
 
 Published on [Nexus Mods](https://www.nexusmods.com/site/mods/2235): 0.1.0-alpha.85 and 0.1.0-alpha.94
 (7 September 2026), then 0.1.151 to 0.1.164 as the alpha, and from 0.2.0 the beta.
+
+## [0.2.159] — 2026-12-27
+### Fixed
+- Restore, Re-apply and installs on 0.2.156-0.2.158 moved plugins like the Unofficial Fallout 4 Patch below every .esm, after Workshop Framework, which then said its scripts were overwritten. They stay among the masters again.
+- An install made on those versions has its recorded order put back at the next start; Doctor then offers "Restore the curator's order" if the order still needs it.
 
 ## [0.2.158] — 2026-12-27
 ### Fixed
