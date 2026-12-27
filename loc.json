@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "label": "code",
-  "message": "156.1k lines",
+  "message": "156.2k lines",
   "color": "informational",
   "_breakdown": {
     "JavaScript": 3361,
     "Shell": 810,
-    "TypeScript": 151976
+    "TypeScript": 152038
   },
   "_files": 904,
   "_top": [
