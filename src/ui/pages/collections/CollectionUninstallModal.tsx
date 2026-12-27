@@ -80,10 +80,18 @@ export function UninstallPlanView(props: {
   const retired = plan.remove.filter((m) => m.from === "retired").length;
   return (
     <div className="eh-stack eh-stack--lg eh-body">
-      <p>
-        Event Horizon will remove the <strong>{plan.remove.length}</strong> mod(s) it installed for this collection
-        {retired > 0 ? `, including ${retired} from earlier revisions that the current one no longer uses` : ""}.
-      </p>
+      {plan.remove.length > 0 ? (
+        <p>
+          Event Horizon will remove the <strong>{plan.remove.length}</strong> mod(s) it installed for this collection
+          {retired > 0 ? `, including ${retired} from earlier revisions that the current one no longer uses` : ""}.
+        </p>
+      ) : (
+        // derryth_love (Ivy, 12-27): profile and mods gone, button greyed, the entry could never be cleared.
+        <p>
+          None of the mods Event Horizon installed for this collection are left in Vortex. Removing this entry clears
+          Event Horizon's record of the install; your downloads stay.
+        </p>
+      )}
 
       {plan.remove.length > 0 && (
         <Section title="Will be removed" count={plan.remove.length} size="sm">
@@ -250,12 +258,18 @@ export function CollectionUninstallModal(props: {
             </Button>
             <Button
               intent="danger"
-              disabled={phase.kind !== "ready" || (phase.plan.remove.length === 0 && deleteProfileIds.size === 0)}
+              // Never greyed for "nothing to remove": a record whose profile and mods are already gone
+              // still has to be removable, and running it deletes only the record and the held package.
+              disabled={phase.kind !== "ready"}
               onClick={(): void => {
                 if (phase.kind === "ready") void run(phase.plan);
               }}
             >
-              {busy ? `Removing ${phase.done} / ${phase.total}` : "Uninstall"}
+              {busy
+                ? `Removing ${phase.done} / ${phase.total}`
+                : phase.kind === "ready" && phase.plan.remove.length === 0 && deleteProfileIds.size === 0
+                  ? "Remove this entry"
+                  : "Uninstall"}
             </Button>
           </>
         )
@@ -292,6 +306,7 @@ export function UninstallResult(props: { outcome: UninstallOutcome }): JSX.Eleme
         {o.restored > 0 ? `, and switched ${o.restored} of your own copies back on` : ""}
         {o.profilesRemoved.length > 0 ? `. Deleted ${o.profilesRemoved.length} profile(s)` : ""}.
       </p>
+      {o.receiptDeleted && <p>The collection's entry is removed from Event Horizon.</p>}
       {o.failed.length > 0 && (
         <Callout tone="warning" title={`${o.failed.length} mod(s) could not be removed`}>
           <p>They are still installed, and the collection stays in the list so you can uninstall again.</p>

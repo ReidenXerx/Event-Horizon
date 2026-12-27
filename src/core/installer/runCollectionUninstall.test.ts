@@ -65,6 +65,18 @@ describe("runCollectionUninstall", () => {
     expect(out.removed.map((m) => m.vortexModId)).toEqual(["a", "b"]);
   });
 
+  it("clears a stale entry whose profile and mods are already gone (derryth_love, 0.2.160)", async () => {
+    const { d, calls } = deps();
+    const out = await runCollectionUninstall({
+      plan: plan({ remove: [], profiles: [], notOursCount: 1, alreadyGoneCount: 1252 }),
+      collectionProfileId: "gone",
+      deleteProfileIds: new Set(),
+      deps: d,
+    });
+    expect(calls).toEqual(["delete-receipt", "clear-package"]);
+    expect(out).toMatchObject({ removed: [], receiptDeleted: true });
+  });
+
   it("does not switch the player's copy back on in a profile that is being deleted", async () => {
     const { d, calls } = deps();
     const out = await runCollectionUninstall({ plan: plan(), collectionProfileId: "p34", deleteProfileIds: new Set(["p34"]), deps: d });
