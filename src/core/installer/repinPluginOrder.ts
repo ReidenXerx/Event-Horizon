@@ -157,8 +157,19 @@ export function ruleMovedPlugins(
     if (!theirs.some((t) => (refilled().get(t) ?? -1) > slot)) continue;
     moved.add(c);
     const below = Math.max(...theirs.map((t) => at.get(t)!));
+    // Followed it down = sits below the player's plugin although a plugin the
+    // curator put AFTER it still loads above. Without that, its place below
+    // is the curator's own order, and freezing it hid real drift: one rule
+    // on an early plugin left 58 of Ivy's 1,169 checked (coffeeblack1977,
+    // Ivy 1.0.77, 2026-12-27).
+    let lastAbove = -1;
     for (const d of owned) {
-      if ((curatorAt.get(d) ?? -1) > curatorAt.get(c)! && (at.get(d) ?? -1) > below) moved.add(d);
+      const now = at.get(d);
+      if (now !== undefined && now < below) lastAbove = Math.max(lastAbove, curatorAt.get(d)!);
+    }
+    for (const d of owned) {
+      const ci = curatorAt.get(d)!;
+      if (ci > curatorAt.get(c)! && ci < lastAbove && (at.get(d) ?? -1) > below) moved.add(d);
     }
   }
   return moved;

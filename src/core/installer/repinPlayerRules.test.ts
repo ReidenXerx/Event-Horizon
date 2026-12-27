@@ -127,6 +127,28 @@ describe("Re-apply honours the player's rule by moving the collection's plugin (
     expect(assessLoadOrder({ baseline: on(curatorList), current: on(current), playerRules: ruled }).kind).toBe("drifted");
   });
 
+  it("freezes only what followed the moved plugin down, not everything after it (coffeeblack1977, Ivy 1.0.77, 2026-12-27)", () => {
+    // HS ruled after Lux; LOOT carried HS and its patch below Lux. The 40
+    // plugins the curator put after B already load below Lux in their own
+    // order: they are not the rule's doing and stay checked, so a swap among
+    // them is drift.
+    const late = Array.from({ length: 40 }, (_, i) => `L${String(i).padStart(2, "0")}.esp`);
+    const curatorLong = [...curator, ...late];
+    const swapped = [...late];
+    [swapped[30], swapped[31]] = [swapped[31]!, swapped[30]!];
+    const current = ["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp", ...swapped];
+    expect([...ruleMovedPlugins(curatorLong, current, rules)].sort()).toEqual(["hs.esp", "hspatch.esp"]);
+    const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));
+    const status = assessLoadOrder({ baseline: on(curatorLong), current: on(current), playerRules: rules });
+    expect(status.kind).toBe("drifted");
+    if (status.kind !== "drifted") return;
+    expect(status.owned).toBe(43);
+    expect(status.drift.misordered).toEqual([{ name: "L31.esp", expectedAfter: "L30.esp" }]);
+    // And a Re-apply fixes that swap while HS stays below Lux.
+    const out = repinCuratorOrder(curatorLong, current, rules);
+    expect(out).toEqual(["A.esp", "B.esp", "C.esp", "Lux.esp", "HS.esp", "HSPatch.esp", ...late]);
+  });
+
   it("still calls real drift drift: B and C swapped stays drifted with the rule", () => {
     const current = ["A.esp", "C.esp", "B.esp", "Lux.esp", "HS.esp", "HSPatch.esp"];
     const on = (n: string[]) => n.map((name) => ({ name, enabled: true }));
