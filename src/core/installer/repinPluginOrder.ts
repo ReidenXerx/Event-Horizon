@@ -29,6 +29,8 @@
  * ordering the ones they did.
  */
 
+import { cachedMasterFlag } from "./masterFlagCache";
+
 /** Case- and whitespace-insensitive, as plugin names are in this domain. */
 const key = (name: string): string => name.trim().toLowerCase();
 
@@ -87,18 +89,28 @@ export const isMasterByExtension = (name: string): boolean => /\.es[ml]$/i.test(
  * So the curator's order is read the way the game loads it: masters first,
  * each group keeping the curator's sequence. Stable and idempotent.
  *
- * Masters are judged by extension (.esm/.esl), which Vortex's own plugin
- * flags also count (`pluginFlags`: `.esm`, or `.esl` on a light-plugin game).
- * A header-flagged master named .esp is not seen here; Vortex keeps that
- * flag in its plugins page's own component state, not in the store.
+ * A master is a .esm/.esl name, or a .esp whose header carries the master
+ * flag. Only a .esp READ as not a master moves down: one whose header has not
+ * been read (masterFlagCache) stays where the curator put it. Judging by
+ * extension alone moved "unofficial fallout 4 patch.esp", a flagged master,
+ * from Ivy's #4 to below WorkshopFramework.esm, and Workshop Framework then
+ * reported its scripts overwritten (coffeeblack1977, 0.2.157, 2026-12-27).
  */
-export function mastersFirst(names: readonly string[]): string[] {
-  return mastersFirstBy(names, (n) => n);
+export function mastersFirst(names: readonly string[], isMasterFlagged: MasterFlagged = cachedMasterFlag): string[] {
+  return mastersFirstBy(names, (n) => n, isMasterFlagged);
 }
 
+/** True: the header says master. False: read, not a master. Undefined: not read. */
+export type MasterFlagged = (name: string) => boolean | undefined;
+
 /** `mastersFirst` over entries that carry a plugin name. */
-export function mastersFirstBy<T>(items: readonly T[], nameOf: (item: T) => string): T[] {
-  return [...items.filter((x) => isMasterByExtension(nameOf(x))), ...items.filter((x) => !isMasterByExtension(nameOf(x)))];
+export function mastersFirstBy<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string,
+  isMasterFlagged: MasterFlagged = cachedMasterFlag,
+): T[] {
+  const first = (x: T): boolean => isMasterByExtension(nameOf(x)) || isMasterFlagged(nameOf(x)) !== false;
+  return [...items.filter(first), ...items.filter((x) => !first(x))];
 }
 
 /**

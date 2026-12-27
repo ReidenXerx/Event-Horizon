@@ -196,7 +196,13 @@ function init(context: types.IExtensionContext): boolean {
     watchInstallCalls(context.api);
     // The curator's load order is undone by Vortex's own sort, silently;
     // this is the one thing that says so without opening Doctor.
-    void import("./core/doctor/loadOrderWatcher").then(({ startLoadOrderWatcher }) => startLoadOrderWatcher(context.api));
+    // Installs made on 0.2.156-0.2.158 recorded the curator's order split by
+    // extension (repairPartitionedBaseline); put it back before the watcher reads it.
+    void Promise.all([import("./core/doctor/repairPartitionedBaseline"), import("./core/paths/appDataPaths")])
+      .then(([{ repairPartitionedReceipts }, { getVortexUserDataPath }]) => repairPartitionedReceipts(getVortexUserDataPath()))
+      .catch(() => undefined)
+      .then(() => import("./core/doctor/loadOrderWatcher"))
+      .then(({ startLoadOrderWatcher }) => startLoadOrderWatcher(context.api));
     // Whether this account can download at all is the other thing the
     // typings cannot answer. Logged for the same reason: so a check that
     // never works is visible as that, rather than as silence.

@@ -214,6 +214,7 @@ import {
   repinCuratorOrder,
 } from "./repinPluginOrder";
 import { readUserPluginMasters } from "./userPluginMasters";
+import { learnMasterFlags } from "./masterFlagCache";
 import { compareSelections } from "../curator/fomodSelectionDiff";
 import {
   getActiveGameId,
@@ -4581,6 +4582,10 @@ async function runInstallImpl(ctx: DriverContext): Promise<InstallResult> {
           ...optionalAbsentPlugins,
         ]),
       ), (p) => p.name);
+
+    // Header master flags before the first curatorOrderHere(): a flagged
+    // .esp read as a non-master is moved below every .esm (masterFlagCache).
+    await learnMasterFlags(api.getState());
 
     // Record the curator's plugin order in the receipt.
     //

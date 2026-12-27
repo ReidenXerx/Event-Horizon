@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { _setMasterFlagsForTest } from "../installer/masterFlagCache";
 
 import {
   activeContextFromState,
@@ -111,6 +113,10 @@ describe("previewRepin", () => {
  */
 describe("masters load first", () => {
   const baseline = on("A.esp", "LightPockets.esl", "B.esp", "HotkeyHub.esl");
+  // Both .esp headers read: neither is a master.
+  beforeEach(() => _setMasterFlagsForTest({ "A.esp": false, "B.esp": false, "Mine.esp": false }));
+  afterEach(() => _setMasterFlagsForTest(undefined));
+
 
   it("is not drift when Vortex has moved the .esl files above the .esp files", () => {
     const status = assessLoadOrder({ baseline, current: on("LightPockets.esl", "HotkeyHub.esl", "A.esp", "B.esp") });
@@ -126,6 +132,27 @@ describe("masters load first", () => {
     const current = on("LightPockets.esl", "Mine.esp", "HotkeyHub.esl", "A.esp", "B.esp");
     expect(buildRepinOrder(baseline, current).map((p) => p.name)).toEqual(current.map((p) => p.name));
     expect(previewRepin(baseline, current).moves).toEqual([]);
+  });
+
+  // coffeeblack1977, Ivy 1.0.77, 2026-12-27: "unofficial fallout 4 patch.esp" is a
+  // master by its header. Split by extension, Restore wrote it below
+  // WorkshopFramework.esm and Workshop Framework said its scripts were overwritten.
+  it("keeps a header-flagged master .esp among the masters, where the curator put it", () => {
+    _setMasterFlagsForTest({ "unofficial fallout 4 patch.esp": true, "Mine.esp": false, "Late.esp": false });
+    const ivy = on("Model And Material Fixes.esm", "unofficial fallout 4 patch.esp", "WorkshopFramework.esm", "Late.esp", "HUDFramework.esm");
+    const current = on("Model And Material Fixes.esm", "unofficial fallout 4 patch.esp", "WorkshopFramework.esm", "HUDFramework.esm", "Mine.esp", "Late.esp");
+    expect(assessLoadOrder({ baseline: ivy, current }).kind).toBe("matches");
+    const merged = buildRepinOrder(ivy, current).map((p) => p.name);
+    expect(merged.indexOf("unofficial fallout 4 patch.esp")).toBeLessThan(merged.indexOf("WorkshopFramework.esm"));
+    expect(merged).toEqual(current.map((p) => p.name));
+  });
+
+  it("leaves a .esp whose header was not read where the curator put it", () => {
+    _setMasterFlagsForTest(undefined);
+    const ivy = on("unofficial fallout 4 patch.esp", "WorkshopFramework.esm");
+    const current = on("unofficial fallout 4 patch.esp", "WorkshopFramework.esm");
+    expect(assessLoadOrder({ baseline: ivy, current }).kind).toBe("matches");
+    expect(buildRepinOrder(ivy, current).map((p) => p.name)).toEqual(["unofficial fallout 4 patch.esp", "WorkshopFramework.esm"]);
   });
 });
 

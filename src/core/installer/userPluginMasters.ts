@@ -13,6 +13,7 @@
 import { ehLog } from "../logging/ehLog";
 import { readPluginList } from "../curator/pluginPool";
 import { readPluginHeader } from "../manifest/pluginMasters";
+import { learnMasterFlags } from "./masterFlagCache";
 import type { UserPluginMasters } from "./repinPluginOrder";
 
 const key = (name: string): string => name.trim().toLowerCase();
@@ -28,6 +29,9 @@ export async function readUserPluginMasters(
   curatorNames: readonly string[],
   readDisk?: DiskUserlistReader,
 ): Promise<UserPluginMasters> {
+  // Every caller re-pins or compares right after this: the order needs the
+  // header master flags first (mastersFirst, masterFlagCache).
+  await learnMasterFlags(state);
   const owned = new Set(curatorNames.map(key));
   const out: Record<string, string[]> = {};
   for (const p of readPluginList(state)) {
