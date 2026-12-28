@@ -291,7 +291,9 @@ export const TOOLS: ToolSpec[] = [
     name: "deploy",
     verb: "deploy",
     mutates: true,
-    description: "Deploy the active profile so the game sees the current mods. Needed after installs, enables, disables and rules. The game must be closed.",
+    description:
+      "Deploy the active profile so the game sees the current mods. Needed after installs, enables, disables and rules. The game must be closed. " +
+      "On Starfield the result's pluginsTxt says whether plugins.txt lost plugins or got glued lines after the deploy, and whether one repair through Vortex's load order fixed it (error plugins-txt-damaged if not).",
     properties: {
       assumeGameClosed: assume,
       pluginsChanged,

@@ -101,6 +101,7 @@ import {
 } from "./externalChanges";
 import { declaredSet } from "../volatileFiles";
 import { waitForPluginSortIdle, type SortIdleResult } from "./pluginSortIdle";
+import { checkStarfieldPluginsTxt, hasProblems, snapshotStarfieldPluginsTxt } from "./starfieldPluginsTxt";
 import { vortexBusy } from "./vortexBusy";
 import { askOwner, CONSENT_TITLE_PREFIX } from "./ownerConsent";
 import { enabledAfterReplace, mergeReplacement, pickReplaceTarget, readEnabled, type EnabledByProfile, type PoolMod } from "./safeReplace";
@@ -886,6 +887,7 @@ async function deploy(api: types.IExtensionApi, gameId: string): Promise<Record<
   const profileId = activeProfileId(api);
   if (profileId === undefined) throw new ControlError("no-profile", "Vortex has no active profile.", 409);
   guardNotDeploying(api, "another deploy");
+  const pluginsBefore = snapshotStarfieldPluginsTxt(gameId);
   try {
     await unlessExternalChanges(api, "deploy", gameId, deployAndWait(api, profileId));
   } catch (err) {
@@ -903,7 +905,20 @@ async function deploy(api: types.IExtensionApi, gameId: string): Promise<Record<
     }
     throw err;
   }
-  return verifyDeploy(api, gameId, profileId);
+  const verified = await verifyDeploy(api, gameId, profileId);
+  const sf = await checkStarfieldPluginsTxt(api, gameId, profileId, gamePathOf(api, gameId), pluginsBefore);
+  if (sf === undefined) return verified;
+  const still = sf.repaired?.problemsAfter;
+  if (still !== undefined && hasProblems(still)) {
+    throw new ControlError(
+      "plugins-txt-damaged",
+      `Deployed, but Starfield's plugins.txt is still damaged after one repair through Vortex's load order ` +
+        `(missing ${still.missing.length}, glued ${still.glued.length}, repeated ${still.duplicates.length}).`,
+      500,
+      { ...verified, pluginsTxt: sf },
+    );
+  }
+  return { ...verified, pluginsTxt: sf };
 }
 
 /**
