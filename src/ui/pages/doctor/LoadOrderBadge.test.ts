@@ -161,3 +161,27 @@ describe("LoadOrderBadge — while an install runs", () => {
     expect(after).not.toMatch(/<button[^>]*\sdisabled[=\s>""][^>]*>/);
   });
 });
+
+describe("LoadOrderBadge — before the plugin headers are read", () => {
+  it("gives no verdict while a listed .esp's master flag is unread", () => {
+    // Ivy recorded HotkeyHub.esl after SavrenX*.esp; Vortex loads the .esl
+    // first. Judged with SavrenX unread (a possible master), that read as
+    // "moved" from every Vortex start (neganexus, 2026-12-28).
+    const order = ["HotkeyHub.esl", "SavrenX.esp"];
+    const state = {
+      settings: { profiles: { activeProfileId: "prof-ivy" }, gameMode: { current: "fallout4" } },
+      persistent: { profiles: { "prof-ivy": { gameId: "fallout4", name: "Ivy 2" } } },
+      session: { plugins: { pluginList: Object.fromEntries(order.map((n) => [n.toLowerCase(), { filePath: `C:/staging/${n}` }])) } },
+      loadOrder: Object.fromEntries(order.map((n, i) => [n.toLowerCase(), { name: n, enabled: true, loadOrder: i }])),
+    };
+    const r = receipt({ gameId: "fallout4", rulesApplication: { baselinePluginOrder: on("SavrenX.esp", "HotkeyHub.esl") } });
+    const html = renderToStaticMarkup(
+      React.createElement(ApiProvider, {
+        api: { getState: () => state } as never,
+        children: React.createElement(ToastProvider, { children: React.createElement(LoadOrderBadge, { receipt: r, receipts: [r] }) }),
+      }),
+    );
+    expect(html).not.toContain("moved");
+    expect(html).not.toContain("Re-apply");
+  });
+});

@@ -21,6 +21,7 @@ import * as React from "react";
 
 import { assessReceiptOrder, canReapply, curatorPluginsOff, type LoadOrderStatus } from "../../../core/doctor/loadOrderStatus";
 import { reapplyBlockedReason, reapplyCuratorOrder } from "../../../core/doctor/loadOrderWatcher";
+import { learnMasterFlags, masterFlagsPending } from "../../../core/installer/masterFlagCache";
 import type { InstallReceipt } from "../../../types/installLedger";
 import { Button, Pill, type PillIntent } from "../../components";
 import { useToast } from "../../components/Toast";
@@ -101,7 +102,32 @@ export function LoadOrderBadge(props: { receipt: InstallReceipt; receipts: reado
   const [tick, setTick] = React.useState(0);
   // Re-renders when an install starts or stops, so the refusal below is current.
   useEHRuntime();
-  React.useEffect(() => watchLoadOrderState(api as StateWatchApi, () => setTick((t) => t + 1)), [api]);
+  /**
+   * No verdict before the header master flags are read. Unread, every .esp
+   * counts as a possible master, so an .esl Vortex lifted above them read as
+   * "2 moved" from every Vortex start until a Doctor pass happened to read
+   * them (Ivy, neganexus + coffeeblack1977, 2026-12-28). A re-read only reads
+   * plugins it has not seen at that path, so doing it on every change is cheap.
+   */
+  const [flagsRead, setFlagsRead] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    const relook = (): void => {
+      void learnMasterFlags(api.getState())
+        .catch(() => undefined)
+        .then(() => {
+          if (!live) return;
+          setFlagsRead(true);
+          setTick((t) => t + 1);
+        });
+    };
+    relook();
+    const stop = watchLoadOrderState(api as StateWatchApi, relook);
+    return (): void => {
+      live = false;
+      stop();
+    };
+  }, [api]);
   const status = React.useMemo<LoadOrderStatus>(
     () => assessReceiptOrder({ receipt: props.receipt, receipts: props.receipts, state: api.getState() }),
     // `tick` re-reads after a state change or a re-apply.
@@ -109,7 +135,9 @@ export function LoadOrderBadge(props: { receipt: InstallReceipt; receipts: reado
     [api, props.receipt, props.receipts, tick],
   );
 
-  const pill = badgePill(status);
+  // Waits for one read pass, not for every header: a file that cannot be read
+  // stays unread, and the badge must not hide for good over it.
+  const pill = flagsRead || !masterFlagsPending(api.getState()) ? badgePill(status) : undefined;
   if (pill === undefined) return null;
   const offerReapply = status.kind === "drifted" && canReapply(status);
   const blocked = busy ? undefined : reapplyBlockedReason();

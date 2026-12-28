@@ -39,6 +39,7 @@
 
 import type { types } from "@nexusmods/vortex-api";
 
+import { learnMasterFlags } from "../installer/masterFlagCache";
 import { ehLog } from "../logging/ehLog";
 import { getEHRuntime } from "../../ui/runtime/ehRuntime";
 import type { InstallReceipt } from "../../types/installLedger";
@@ -104,6 +105,10 @@ export async function assessActiveOrder(api: types.IExtensionApi): Promise<Activ
   const state = api.getState();
   const active = activeContextFromState(state);
   if (active.gameId === undefined) return { kind: "nothing", reason: "no-active-game", active, elsewhere: [] };
+  // Header master flags before any verdict: unread, every .esp counts as a
+  // possible master, and an .esl Vortex lifted above them reads as moved
+  // (Ivy, neganexus + coffeeblack1977, 2026-12-28: "2 moved" at every start).
+  await learnMasterFlags(state);
   const receipts = await readReceipts();
   const owner = orderOwner(receipts, active);
   const sameGame = receipts.filter((r) => r.gameId === active.gameId && pinnedAnOrder(r));
@@ -170,6 +175,7 @@ async function reapplyOwned(api: types.IExtensionApi, receipt: InstallReceipt): 
   const receipts = await readReceipts();
   const state = api.getState();
   const active = activeContextFromState(state);
+  await learnMasterFlags(state); // see assessActiveOrder
   const status = assessReceiptOrder({ receipt, receipts, state });
   const where = {
     package: receiptLabel(receipt),

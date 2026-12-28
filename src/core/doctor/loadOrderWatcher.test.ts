@@ -28,6 +28,10 @@ vi.mock("../installLedger", () => ({
 }));
 vi.mock("../paths", () => ({ getVortexUserDataPath: () => "C:/vortex" }));
 vi.mock("./runHeal", () => ({ runHeal: h.runHeal }));
+vi.mock("../manifest/pluginMasters", () => ({
+  // Every .esp in these tests is a plain plugin by its header: no master flag.
+  readPluginHeader: async () => ({ kind: "ok", masters: [], flags: { isMaster: false, isLight: false } }),
+}));
 vi.mock("../logging/ehLog", () => ({
   ehLog: (_level: string, event: string, data: Record<string, unknown> = {}): void => {
     h.logs.push({ event, data });
@@ -137,6 +141,30 @@ describe("assessActiveOrder", () => {
     if (look.kind !== "assessed") return;
     expect(look.receipt).toBe(newer);
     expect(look.superseded).toEqual(["Ivy 2 v1.0.11"]);
+  });
+
+  it("reads header master flags first, so an .esl Vortex lifted above a plain .esp is not 'moved'", async () => {
+    // Ivy recorded HotkeyHub.esl after SavrenX*.esp; the game and Vortex load
+    // the .esl first. Judged before any header was read, every .esp counted as
+    // a possible master and the pair read as drift at every Vortex start
+    // (neganexus + coffeeblack1977, 2026-12-28).
+    const { assessActiveOrder } = await fresh();
+    h.receipts = [
+      receipt({ gameId: "fallout4", rulesApplication: { baselinePluginOrder: on("SavrenX.esp", "HotkeyHub.esl") } }),
+    ];
+    const order = ["HotkeyHub.esl", "SavrenX.esp"];
+    const api = {
+      getState: () => ({
+        settings: { profiles: { activeProfileId: "prof-ivy" }, gameMode: { current: "fallout4" } },
+        persistent: { profiles: { "prof-ivy": { gameId: "fallout4", name: "Ivy 2" } } },
+        session: { plugins: { pluginList: Object.fromEntries(order.map((n) => [n.toLowerCase(), { filePath: `C:/staging/${n}` }])) } },
+        loadOrder: Object.fromEntries(order.map((n, i) => [n.toLowerCase(), { name: n, enabled: true, loadOrder: i }])),
+      }),
+    };
+    const look = await assessActiveOrder(api as never);
+    expect(look.kind).toBe("assessed");
+    if (look.kind !== "assessed") return;
+    expect(look.status.kind).toBe("matches");
   });
 });
 
