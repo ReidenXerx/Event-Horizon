@@ -1199,6 +1199,8 @@ class InstallSession {
     });
     let recordPath: string | undefined;
     let purged = false;
+    /** The purge began, so files may be gone even when it then failed or was cancelled. */
+    let purgeStarted = false;
     try {
       // Inside the try: a module that fails to load must not leave the gate
       // flagged as running, with the Install button dead for the session.
@@ -1341,6 +1343,16 @@ class InstallSession {
               `Vortex switched to ${activeAtPurge ?? "no game"} before the purge, so nothing was purged`,
             );
           }
+          // From here the folder may lose files; only a deploy of this game clears the marker (purgeInterrupted.ts).
+          const { markPurgeStarted } = await import("../../../core/environment/purgeInterrupted");
+          await markPurgeStarted({
+            gameId,
+            gameName: facts.gameName,
+            profileId: api.getState().settings?.profiles?.activeProfileId ?? "",
+            packageName: manifest.package.name,
+            startedAt: new Date().toISOString(),
+          });
+          purgeStarted = true;
           /**
            * Bounded like the driver's own purge, and for the same reason: the
            * callback is the only thing that can settle it, so a `purge-mods`
@@ -1399,17 +1411,27 @@ class InstallSession {
       logFailure("info", "install.environment-gate.outcome", { gameId, outcome: outcome.kind, purged, recordPath });
       if (outcome.kind === "declined") return;
       if (outcome.kind === "failed") {
-        await this.ask(api, "clean-failed", 
+        /**
+         * A purge that STARTED and then failed or was cancelled has already
+         * unlinked part of the deployment (cloud_16493, 12-29: F4SE's loader
+         * gone, "Script extender not found"). `outcome.purged` is only the
+         * finished purge, so the started one is asked separately.
+         */
+        const folderEmptied = outcome.purged || purgeStarted;
+        const answer = await this.ask(api, "clean-failed",
           "error",
           `The ${facts.gameName} folder could not be made clean`,
           {
             text: `${outcome.message} The install was not started.`,
             message: [
               ...groupEntries(outcome.remaining).map((g) => `${g.group} — ${g.files} file(s)`),
-              ...(outcome.purged
+              ...(folderEmptied
                 ? [
                     "",
-                    "Vortex's deployment was purged, so the game has no mods deployed right now. Deploy in Vortex to put them back, or click Install again once the problem is fixed.",
+                    outcome.purged
+                      ? "Vortex's deployment was purged, so the game has no mods deployed right now."
+                      : "Vortex's purge was stopped partway, so part of your mods are not in the game folder right now (a script extender too, if you use one).",
+                    "Deploy now puts them back. Or click Install again once the problem is fixed.",
                   ]
                 : []),
               ...(outcome.recordPath !== undefined
@@ -1417,8 +1439,24 @@ class InstallSession {
                 : []),
             ].join("\n"),
           },
-          [{ label: "Close" }],
+          // Close first: an agent at the gate answers the first action and stops (collectionInstall.ts).
+          folderEmptied ? [{ label: "Close" }, { label: "Deploy now" }] : [{ label: "Close" }],
         );
+        if (folderEmptied) {
+          logFailure("warn", "install.clean-failed.folder-emptied", {
+            gameId,
+            purged: outcome.purged,
+            purgeStarted,
+            answer: answer?.action ?? "(none)",
+          });
+        }
+        if (folderEmptied && answer?.action === "Deploy now") {
+          const { readPurgeMarker, deployAfterInterruptedPurge } = await import(
+            "../../../core/environment/purgeInterrupted"
+          );
+          const marker = await readPurgeMarker();
+          if (marker !== undefined) await deployAfterInterruptedPurge(api, marker);
+        }
         return;
       }
       if (outcome.kind === "cleaned" && outcome.purged) this.purgedForPlan = plan;
@@ -1435,7 +1473,13 @@ class InstallSession {
         ...(recordPath !== undefined
           ? [`Some files were already moved aside. Doctor → Moved-aside files puts them back (${recordPath}).`]
           : []),
-        ...(purged ? ["Vortex's deployment was purged. Deploy in Vortex puts your mods back."] : []),
+        ...(purged || purgeStarted
+          ? [
+              purged
+                ? "Vortex's deployment was purged. Deploy in Vortex puts your mods back."
+                : "Vortex's purge was stopped partway, so part of your mods are not in the game folder. Deploy in Vortex puts them back.",
+            ]
+          : []),
       ];
       // A check that could not run must not become a wall: say so, with what
       // already happened, and let the user decide.

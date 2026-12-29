@@ -227,6 +227,10 @@ function init(context: types.IExtensionContext): boolean {
     void import("./core/doctor/pluginWipeGuard").then(({ startPluginWipeGuard }) => startPluginWipeGuard(context.api));
     // A start that never activated the profile (Vortex.exe --game <the active game>) loads no plugins and saves none.
     void import("./core/doctor/halfStartGuard").then(({ startHalfStartGuard }) => startHalfStartGuard(context.api));
+    // A clean-folder purge with no deploy after it (Vortex restarted mid-purge, cloud_16493) is said once, with Deploy now.
+    void import("./core/environment/purgeInterrupted").then(({ startPurgeInterruptedGuard }) =>
+      startPurgeInterruptedGuard(context.api),
+    );
     // The agents' control channel: only if the user turned it on. The
     // one-time offer waits for Vortex's own startup dialogs to settle.
     void import("./core/control/controlService").then(({ startControlChannelIfEnabled, showControlPromoOnce }) => {
