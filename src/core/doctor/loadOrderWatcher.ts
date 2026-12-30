@@ -292,8 +292,9 @@ export function startLoadOrderWatcher(api: types.IExtensionApi): void {
         type: "warning",
         title: "Your load order no longer matches the curator's",
         message:
-          `${receipt.packageName}: ${said.headline}. Vortex's sort (automatic on deploy, or the Sort button) replaced ` +
-          `the collection's pinned order. Re-applying reorders only the collection's plugins; ` +
+          `${receipt.packageName}: ${said.headline}. Something rewrote the collection's pinned order: Vortex's sort ` +
+          `(automatic on deploy, or the Sort button), a LOOT run, or the game rewriting its plugin list. ` +
+          `Re-applying reorders only the collection's plugins; ` +
           `a plugin of your own that patches one of them stays below it.`,
         displayMS: undefined,
         actions: [

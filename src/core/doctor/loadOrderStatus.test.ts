@@ -123,9 +123,31 @@ describe("masters load first", () => {
     expect(status).toEqual({ kind: "matches", owned: 4, extra: 0 });
   });
 
-  it("still sees a real reorder among the masters, or among the regular plugins", () => {
-    expect(assessLoadOrder({ baseline, current: on("HotkeyHub.esl", "LightPockets.esl", "A.esp", "B.esp") }).kind).toBe("drifted");
+  it("still sees a real reorder among the regular plugins", () => {
     expect(assessLoadOrder({ baseline, current: on("LightPockets.esl", "HotkeyHub.esl", "B.esp", "A.esp") }).kind).toBe("drifted");
+  });
+
+  // coffeeblack1977, Ivy Rev 48, 2026-12-30: Fallout 4 rewrote plugins.txt at every
+  // save load with the four late .esl files lifted in REVERSE, Event Horizon said
+  // "3 moved" after every session, Re-apply put them back, the game moved them again.
+  it("leaves the order among masters listed after a regular plugin to whoever writes the file", () => {
+    const ivy = on("Base.esm", "A.esp", "LightPockets.esl", "FusionFramework.esl", "HotkeyHub.esl", "DistributionManager.esl");
+    const gameWrote = on("Base.esm", "DistributionManager.esl", "HotkeyHub.esl", "FusionFramework.esl", "LightPockets.esl", "A.esp");
+    expect(assessLoadOrder({ baseline: ivy, current: gameWrote })).toEqual({ kind: "matches", owned: 6, extra: 0 });
+    // Still drift: one of them loading after a regular plugin it should precede...
+    const below = on("Base.esm", "DistributionManager.esl", "HotkeyHub.esl", "FusionFramework.esl", "A.esp", "LightPockets.esl");
+    expect(assessLoadOrder({ baseline: ivy, current: below }).kind).toBe("drifted");
+    // ...and a master the curator placed among the masters moved below them.
+    const baseMoved = on("DistributionManager.esl", "HotkeyHub.esl", "FusionFramework.esl", "LightPockets.esl", "Base.esm", "A.esp");
+    expect(assessLoadOrder({ baseline: ivy, current: baseMoved }).kind).toBe("drifted");
+    // A missing one is still missing, not hidden.
+    const off = on("Base.esm", "DistributionManager.esl", "HotkeyHub.esl", "FusionFramework.esl", "A.esp");
+    expect(assessLoadOrder({ baseline: ivy, current: off }).kind).toBe("plugins-off");
+  });
+
+  it("still sees a reorder among masters the curator placed with the masters", () => {
+    const ivy = on("Base.esm", "Second.esm", "A.esp");
+    expect(assessLoadOrder({ baseline: ivy, current: on("Second.esm", "Base.esm", "A.esp") }).kind).toBe("drifted");
   });
 
   it("re-applies an order the game can load, and the preview moves nothing", () => {

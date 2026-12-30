@@ -43,7 +43,7 @@
 
 import { readPluginList } from "../curator/pluginPool";
 import { comparePluginOrder, type PluginOrderDrift, type PluginOrderEntry } from "../installer/checkPluginOrder";
-import { mastersFirst, repinCuratorOrder, ruleMovedPlugins, type UserPluginMasters } from "../installer/repinPluginOrder";
+import { mastersFirst, mastersListedLate, repinCuratorOrder, ruleMovedPlugins, type UserPluginMasters } from "../installer/repinPluginOrder";
 import { readPlayerRules } from "../installer/userPluginMasters";
 
 const key = (name: string): string => name.trim().toLowerCase();
@@ -188,6 +188,29 @@ export function nativeNamesFromState(state: unknown): Set<string> {
   );
 }
 
+/**
+ * `current` with the masters the curator listed after a regular plugin put
+ * back into the curator's sequence among themselves, each in a slot one of
+ * them already holds. Their order relative to everything else still counts,
+ * and a missing one is still missing; only the order among them is the file
+ * writer's (mastersListedLate), so it is not drift.
+ */
+function inCuratorSequence(current: PluginOrderEntry[], late: readonly string[]): PluginOrderEntry[] {
+  if (late.length < 2) return current;
+  const rank = new Map(late.map((n, i) => [n, i] as const));
+  const slots: number[] = [];
+  current.forEach((p, i) => {
+    if (rank.has(key(p.name))) slots.push(i);
+  });
+  if (slots.length < 2) return current;
+  const sorted = slots.map((i) => current[i]).sort((a, b) => rank.get(key(a.name))! - rank.get(key(b.name))!);
+  const out = [...current];
+  slots.forEach((slot, j) => {
+    out[slot] = sorted[j];
+  });
+  return out;
+}
+
 export function assessLoadOrder(args: {
   baseline: readonly PluginOrderEntry[] | undefined;
   current: readonly PluginOrderEntry[] | undefined;
@@ -234,7 +257,10 @@ export function assessLoadOrder(args: {
   const curator = mastersFirst(baseline.map((p) => p.name))
     .map((n) => loadable.get(key(n))!)
     .filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
-  const user = current.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name)));
+  const user = inCuratorSequence(
+    current.filter((p) => !natives.has(key(p.name)) && !moved.has(key(p.name))),
+    mastersListedLate(baseline.map((p) => p.name)),
+  );
   const drift = comparePluginOrder(curator, user);
   const owned = drift.compared;
   const extra = drift.extra.length;

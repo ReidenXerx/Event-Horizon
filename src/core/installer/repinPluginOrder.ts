@@ -114,6 +114,28 @@ export function mastersFirstBy<T>(
 }
 
 /**
+ * The masters a recorded order lists after a regular plugin, in that order
+ * (lowercased). The engine cannot load them there, so whoever writes the file
+ * decides where they land among the masters: Vortex keeps them in place,
+ * mastersFirst lifts them in sequence, and Fallout 4 rewriting plugins.txt at
+ * a save load lifts them REVERSED. Ivy Rev 48 ends with four .esl files after
+ * its regular plugins (LightPockets, FusionFramework, HotkeyHub,
+ * DistributionManager); a player whose game rewrites the file saw "3 moved"
+ * after every session, re-applied, and the game moved them again
+ * (coffeeblack1977, 2026-12-30; Rev 47 with three of them: "2 moved").
+ */
+export function mastersListedLate(names: readonly string[], isMasterFlagged: MasterFlagged = cachedMasterFlag): string[] {
+  const late: string[] = [];
+  let regularSeen = false;
+  for (const n of names) {
+    const master = isMasterByExtension(n) || isMasterFlagged(n) !== false;
+    if (!master) regularSeen = true;
+    else if (regularSeen) late.push(n.trim().toLowerCase());
+  }
+  return late;
+}
+
+/**
  * What each plugin must load after, keyed by lowercased name: the masters of
  * the plugins the collection does NOT own, plus the player's own LOOT rules
  * ("load after") that involve one of those plugins.
