@@ -473,6 +473,10 @@ function validateGame(
     versionPolicy,
     ...(store !== undefined && store.length > 0 ? { store } : {}),
     ...(userOwnedMasters !== undefined ? { userOwnedMasters } : {}),
+    // Lenient: anything but a non-empty string reads as "no language check".
+    ...(typeof obj.requiredLanguage === "string" && obj.requiredLanguage.trim().length > 0
+      ? { requiredLanguage: obj.requiredLanguage.trim().toLowerCase() }
+      : {}),
     ...(Array.isArray(obj.optionalOwnedMasters)
       ? {
           optionalOwnedMasters: obj.optionalOwnedMasters.filter(

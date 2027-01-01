@@ -291,6 +291,12 @@ export type CollectionConfig = {
    */
   minEventHorizon?: string;
   /**
+   * The game language the collection needs, as the game's INI spells it
+   * (`[General] sLanguage`), e.g. "en" (owner, 2027-01-01, for Ivy). The
+   * install refuses a game set to another language; an unreadable one warns.
+   */
+  requireGameLanguage?: string;
+  /**
    * The curator's trim of the game INI settings a build ships (Fallout-collection,
    * 2026-10-25): `File:Section:Key` patterns with `*`. `exclude` leaves a setting
    * out; `include` ships one the player-preference list would leave out.
@@ -943,6 +949,12 @@ function parseAndValidate(raw: string, configPath: string): CollectionConfig {
   ) {
     errors.push('minEventHorizon, when present, must be a version like "0.2.126".');
   }
+  if (
+    obj.requireGameLanguage !== undefined &&
+    (typeof obj.requireGameLanguage !== "string" || !/^[a-z]{2,8}$/i.test(obj.requireGameLanguage.trim()))
+  ) {
+    errors.push('requireGameLanguage, when present, must be a language code as the game\'s INI spells it, like "en".');
+  }
   if (obj.gameIni !== undefined) {
     const g = obj.gameIni as Record<string, unknown>;
     if (typeof g !== "object" || g === null || Array.isArray(g)) {
@@ -1007,6 +1019,7 @@ function parseAndValidate(raw: string, configPath: string): CollectionConfig {
   }
   if (typeof obj.changelog === "string") config.changelog = obj.changelog;
   if (typeof obj.minEventHorizon === "string") config.minEventHorizon = obj.minEventHorizon.trim();
+  if (typeof obj.requireGameLanguage === "string") config.requireGameLanguage = obj.requireGameLanguage.trim().toLowerCase();
   if (obj.gameIni !== undefined) {
     const g = obj.gameIni as GameIniFilter;
     config.gameIni = {

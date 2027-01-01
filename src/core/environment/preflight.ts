@@ -29,6 +29,7 @@ import {
   decideBinaryImports,
   decideFolderCase,
   decideGameFolder,
+  decideGameLanguage,
   decideGameManaged,
   decideIniLeftovers,
   decideLauncherRan,
@@ -40,6 +41,7 @@ import {
   decideWinePrefix,
   type DisplayTweaks,
   type EnvironmentCheck,
+  type GameLanguageReading,
   type PrefsDisplay,
   type IniLeftover,
   type SyncedRoot,
@@ -83,6 +85,11 @@ export type PreflightFacts = {
    * package predates the list.
    */
   ownedMasters?: { recorded: readonly string[] | undefined; titles?: Readonly<Record<string, string>> };
+  /**
+   * The game language the collection needs (`manifest.game.requiredLanguage`, lower-case). Only an install
+   * has a collection to ask; absent means no language check.
+   */
+  requiredLanguage?: string;
   wine: boolean;
   /** Windows' real Documents folder (the known folder), as Vortex reports it. */
   documentsPath?: string;
@@ -176,6 +183,61 @@ async function dataFolderNames(gameDir: string): Promise<{ dir: string; names?: 
   } catch {
     return { dir };
   }
+}
+
+/**
+ * The game's `[General] sLanguage`, first hit wins: `<Game>Custom.ini`, then
+ * `<Game>.ini` in My Games, then `<Game>_Default.ini` in the game folder (the
+ * template the main INI is made from). Under Wine `iniDir` is already the
+ * game's prefix. `<Game>` comes from the `_Default.ini`'s name, or from the
+ * store's INI list when the game folder has none.
+ */
+export async function readGameLanguage(
+  iniDir: string | undefined,
+  iniFiles: readonly string[] | undefined,
+  gameDir: string,
+): Promise<{ found?: GameLanguageReading; looked: string[] }> {
+  let names: string[] = [];
+  try {
+    names = await fsp.readdir(gameDir);
+  } catch {
+    // No defaults file to read; My Games can still answer.
+  }
+  const defaultsFile = names.find((n) => /^[^_]+_default\.ini$/i.test(n));
+  const base =
+    defaultsFile?.replace(/_default\.ini$/i, "") ??
+    iniFiles?.find((f) => /custom\.ini$/i.test(f))?.replace(/custom\.ini$/i, "");
+  const candidates: string[] = [];
+  if (iniDir !== undefined && base !== undefined) {
+    candidates.push(path.join(iniDir, `${base}Custom.ini`), path.join(iniDir, `${base}.ini`));
+  }
+  if (defaultsFile !== undefined) candidates.push(path.join(gameDir, defaultsFile));
+  const looked: string[] = [];
+  for (const file of candidates) {
+    looked.push(file);
+    let text: string;
+    try {
+      text = await fsp.readFile(file, "utf8");
+    } catch {
+      continue;
+    }
+    const hit = parseIni(text).find(
+      (s) => s.section.toLowerCase() === "general" && s.key.toLowerCase() === "slanguage" && s.value.trim().length > 0,
+    );
+    if (hit !== undefined) return { found: { value: hit.value.trim(), file }, looked };
+  }
+  return { looked };
+}
+
+/** Language tags of `* - Voices_<tag>.ba2` in Data, lower-case and sorted; undefined when Data was not read. */
+function voiceLanguages(names: ReadonlySet<string> | undefined): string[] | undefined {
+  if (names === undefined) return undefined;
+  const tags = new Set<string>();
+  for (const n of names) {
+    const m = / - voices_([a-z]+)\.ba2$/.exec(n);
+    if (m !== null) tags.add(m[1]!);
+  }
+  return [...tags].sort();
 }
 
 type SettingsPaths = Pick<PreflightFacts, "prefsPath" | "iniDir" | "localGameDir">;
@@ -451,6 +513,20 @@ export async function runEnvironmentPreflight(
         titles: facts.ownedMasters.titles,
         dataDir: data?.dir,
         present: data?.names,
+      }),
+    );
+  }
+  if (facts.requiredLanguage !== undefined) {
+    const reading = await readGameLanguage(settings.iniDir, facts.iniFiles, gameDir);
+    const data = await dataFolderNames(gameDir);
+    report.checks.push(
+      decideGameLanguage({
+        gameName: facts.gameName,
+        store: facts.store,
+        required: facts.requiredLanguage,
+        found: reading.found,
+        looked: reading.looked,
+        voiceLanguages: voiceLanguages(data.names),
       }),
     );
   }

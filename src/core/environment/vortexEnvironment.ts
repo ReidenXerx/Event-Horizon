@@ -145,6 +145,8 @@ export function gatherPreflightFacts(args: {
   ownedMasters?: { recorded: readonly string[] | undefined; titles?: Readonly<Record<string, string>> };
   /** The collection is already installed here (an update): keep MCM's player settings. */
   keepPlayerSettings?: boolean;
+  /** An install's collection: `manifest.game.requiredLanguage`. Absent: no language check. */
+  requiredLanguage?: string;
   /** Folders the collection's mods write while the game runs (generatedFolderPrefixes). */
   generatedFolders?: readonly string[];
 }): PreflightFacts {
@@ -205,6 +207,7 @@ export function gatherPreflightFacts(args: {
     syncedRoots,
     ...(stagingDir !== undefined ? { stagingDir } : {}),
     ...(args.ownedMasters !== undefined ? { ownedMasters: args.ownedMasters } : {}),
+    ...(args.requiredLanguage !== undefined ? { requiredLanguage: args.requiredLanguage } : {}),
     wine,
     ...(userProfileDir.length > 0 ? { userProfileDir } : {}),
     ...(haveDocuments ? { documentsPath: documentsPath! } : {}),
@@ -230,6 +233,7 @@ export function gatherPreflightFacts(args: {
     stagingDir,
     // How many Creation Club files the collection records; null when it predates the list.
     ownedMasters: args.ownedMasters === undefined ? undefined : (args.ownedMasters.recorded?.length ?? null),
+    requiredLanguage: args.requiredLanguage,
     wine: facts.wine,
     userProfileDir,
     wineHost,

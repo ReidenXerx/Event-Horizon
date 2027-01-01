@@ -1229,6 +1229,7 @@ class InstallSession {
         externalDependencies: manifest.externalDependencies,
         ...(manifest.gameIni !== undefined ? { gameIni: manifest.gameIni } : {}),
         ownedMasters: { recorded: manifest.game.userOwnedMasters, titles: manifest.game.userOwnedMasterTitles },
+        ...(manifest.game.requiredLanguage !== undefined ? { requiredLanguage: manifest.game.requiredLanguage } : {}),
         generatedFolders: (await import("../../../core/volatileFiles")).generatedFolderPrefixes(manifest.mods),
       });
       const report = await runEnvironmentPreflight(facts, { scanFolder: false, context: "install-gate" });

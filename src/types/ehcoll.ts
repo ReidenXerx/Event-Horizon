@@ -255,6 +255,15 @@ export type GameMetadata = {
    * the player owns them; skipped, and never reported, when they do not.
    */
   optionalOwnedMasters?: string[];
+  /**
+   * The game language the collection needs, as the game's INI spells it
+   * (`[General] sLanguage`, lower-case: "en"). From the curator's
+   * `requireGameLanguage` (owner, 2027-01-01: Ivy refuses a non-English
+   * Fallout 4). The install refuses a game set to another language; a game
+   * whose language cannot be read gets a warning and installs. Absent: no
+   * language check.
+   */
+  requiredLanguage?: string;
 };
 
 /**

@@ -51,7 +51,8 @@ export type EnvironmentCheckId =
   | "game-folder"
   | "folder-case"
   | "ini-leftovers"
-  | "screen-size";
+  | "screen-size"
+  | "game-language";
 
 /**
  * `info` is shown but does not count as a problem: the check has something the
@@ -1016,6 +1017,99 @@ export function decideScreenSize(input: {
       `${where}, and the game runs in a window${borderless === true ? " (borderless)" : ""}, so it will not fill your screen: it sits in the top-left corner.`,
     ],
     steps,
+  };
+}
+
+// ── The game's language ──────────────────────────────────────────────────
+
+const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
+  en: "English",
+  de: "German",
+  fr: "French",
+  es: "Spanish",
+  it: "Italian",
+  pl: "Polish",
+  ru: "Russian",
+  ja: "Japanese",
+  ptbr: "Portuguese (Brazil)",
+  cn: "Chinese",
+  zhhans: "Chinese (Simplified)",
+  zhhant: "Chinese (Traditional)",
+};
+
+function languageName(code: string): string {
+  const name = LANGUAGE_NAMES[code.toLowerCase()];
+  return name !== undefined ? `${name} ("${code}")` : `"${code}"`;
+}
+
+/** Where `sLanguage` was read, and what it said. */
+export type GameLanguageReading = { value: string; file: string };
+
+/**
+ * Is the game in the language the collection needs? (Owner, 2027-01-01: Ivy
+ * refuses a non-English Fallout 4; a game whose language cannot be read
+ * warns and installs.)
+ *
+ * The game's own setting decides, read the way the engine layers it: the
+ * Custom INI over the main INI, and the game folder's `_Default.ini` — the
+ * template the main INI is made from — when neither says. The language tags
+ * of the Data folder's voice archives are evidence in words only: nobody has
+ * listed every language's archive names, so they never decide.
+ */
+export function decideGameLanguage(input: {
+  gameName: string;
+  store: string | undefined;
+  /** Lower-case code the collection needs, e.g. "en". */
+  required: string;
+  /** The first `[General] sLanguage` found; undefined when none could be read. */
+  found: GameLanguageReading | undefined;
+  /** Every file looked in, in order. */
+  looked: readonly string[];
+  /** Language tags of `* - Voices_<tag>.ba2` in Data, lower-case; undefined when not read. */
+  voiceLanguages: readonly string[] | undefined;
+}): EnvironmentCheck {
+  const { gameName, required } = input;
+  const voices =
+    input.voiceLanguages !== undefined && input.voiceLanguages.length > 0
+      ? [`Voice files in the Data folder: ${input.voiceLanguages.map(languageName).join(", ")}.`]
+      : [];
+  if (input.found === undefined) {
+    return {
+      id: "game-language",
+      status: "warning",
+      title: `Could not read which language ${gameName} is set to. This collection needs ${languageName(required)}.`,
+      lines: [
+        ...(input.looked.length > 0 ? [`Looked for [General] sLanguage in: ${input.looked.join(", ")}`] : []),
+        ...voices,
+      ],
+      steps: [`If your game is not in ${LANGUAGE_NAMES[required] ?? required}, switch it before installing.`],
+    };
+  }
+  const have = input.found.value.trim().toLowerCase();
+  if (have === required) {
+    return ok("game-language", `${gameName} is set to ${languageName(required)}, the language this collection needs.`, [
+      `sLanguage=${input.found.value.trim()} in ${input.found.file}`,
+    ]);
+  }
+  const want = LANGUAGE_NAMES[required] ?? `"${required}"`;
+  const s = (input.store ?? "").toLowerCase();
+  const switchStep =
+    s === "steam"
+      ? `In Steam, right-click ${gameName} → Properties → General → Language, choose ${want}, and let Steam download the files.`
+      : s === "gog"
+        ? `In GOG Galaxy, open ${gameName} → Manage installation → Configure, set the language to ${want}, and let it download the files.`
+        : `Switch ${gameName} to ${want} in the store or launcher you installed it from.`;
+  return {
+    id: "game-language",
+    status: "blocked",
+    // Named by file (Watcher, 2027-01-01): a Steam-English game whose own INI forces another language knows what to edit.
+    title: `This collection needs the ${want} version of ${gameName}; your game is set to ${languageName(have)} by ${basenameOf(input.found.file)}.`,
+    lines: [`sLanguage=${input.found.value.trim()} in ${input.found.file}`, ...voices],
+    steps: [
+      switchStep,
+      `If Event Horizon still reads ${languageName(have)} after that, open ${input.found.file} and change the line sLanguage=${input.found.value.trim()} to sLanguage=${required}.`,
+      "Then load the collection again.",
+    ],
   };
 }
 

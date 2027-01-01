@@ -647,6 +647,7 @@ async function checkEnvironment(
       externalDependencies: manifest.externalDependencies,
       ...(manifest.gameIni !== undefined ? { gameIni: manifest.gameIni } : {}),
       ownedMasters: { recorded: manifest.game.userOwnedMasters, titles: manifest.game.userOwnedMasterTitles },
+      ...(manifest.game.requiredLanguage !== undefined ? { requiredLanguage: manifest.game.requiredLanguage } : {}),
       // An update of the collection already installed keeps MCM's player settings.
       keepPlayerSettings: (await readReceipt(getVortexUserDataPath(), manifest.package.id)) !== undefined,
       generatedFolders: (await import("../../../core/volatileFiles")).generatedFolderPrefixes(manifest.mods),

@@ -205,6 +205,8 @@ export type BuildManifestInput = {
     userOwnedMasters?: string[];
     userOwnedMasterTitles?: Record<string, string>;
     optionalOwnedMasters?: string[];
+    /** The curator's `requireGameLanguage`, lower-case. See GameMetadata. */
+    requiredLanguage?: string;
   };
 
   vortex: {
@@ -547,6 +549,9 @@ export function buildManifest(input: BuildManifestInput): BuildManifestResult {
         : {}),
       ...(input.game.userOwnedMasterTitles !== undefined && Object.keys(input.game.userOwnedMasterTitles).length > 0
         ? { userOwnedMasterTitles: { ...input.game.userOwnedMasterTitles } }
+        : {}),
+      ...(input.game.requiredLanguage !== undefined && input.game.requiredLanguage.trim().length > 0
+        ? { requiredLanguage: input.game.requiredLanguage.trim().toLowerCase() }
         : {}),
     },
     vortex: {

@@ -76,6 +76,9 @@ export function neededEventHorizon(manifest: Pick<EhcollManifest, "mods" | "game
   if (mods.some((m) => (m.state?.volatileFiles?.length ?? 0) > 0)) {
     needs.push(["0.2.61", "mod files the game writes for your own setup"]);
   }
+  if (manifest.game.requiredLanguage !== undefined) {
+    needs.push(["0.2.167", "a check that your game is in the language the collection needs"]);
+  }
   if (needs.length === 0) return undefined;
   const version = needs.map(([v]) => v).reduce((a, b) => (compareEhVersions(a, b) >= 0 ? a : b));
   return { version, why: needs.map(([, w]) => w) };

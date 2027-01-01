@@ -2871,6 +2871,9 @@ export async function runBuildPipeline(
       ...(masterGate.optionalOwnedMasters !== undefined
         ? { optionalOwnedMasters: masterGate.optionalOwnedMasters }
         : {}),
+      ...(collectionConfig.requireGameLanguage !== undefined
+        ? { requiredLanguage: collectionConfig.requireGameLanguage }
+        : {}),
     },
     vortex: {
       version: resolveVortexVersion(state),
