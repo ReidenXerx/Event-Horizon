@@ -115,7 +115,9 @@ describe("a link to another file of the same mod", () => {
     const { files, skipped } = await walk(short);
     expect(files).toEqual(["a.ini", "linked.ini"]);
     expect(skipped).toEqual([]);
-  });
+    // A cold PowerShell start for the short name took 5.99 s on the GitHub
+    // runner (Release 0.2.167), past vitest's 5 s default.
+  }, 30_000);
 
   it("is captured when the root arrives in different case", async (ctx) => {
     if (process.platform !== "win32") ctx.skip();
