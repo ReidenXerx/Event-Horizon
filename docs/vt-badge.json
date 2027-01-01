@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "label": "VirusTotal",
-  "message": "0.2.166 · 0/65 clean",
+  "message": "0.2.167 · 0/64 clean",
   "color": "brightgreen",
   "isError": false,
-  "_sha256": "19ded8aad78f7487ccba78d3fdc0b52397af80642f4d7e28a191411477056222"
+  "_sha256": "5ae2e6e8f6a6d0591fbb30d9f33e103a267e815c0bb5d6e5d9d8293659969676"
 }
